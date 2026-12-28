@@ -7,6 +7,7 @@ import { configureApp } from './bootstrap.js';
 import { DB } from './db/db.module.js';
 import type { Db } from './db/db.js';
 import { migrate } from './db/migrate.js';
+import { loadDotEnvFile } from './config/dotenv.js';
 
 async function bootstrap(): Promise<void> {
   const level = (process.env.LOG_LEVEL ?? 'log') as 'log' | 'error' | 'warn' | 'debug' | 'verbose' | 'fatal';
@@ -20,5 +21,8 @@ async function bootstrap(): Promise<void> {
   await app.listen(config.get('PORT'), '0.0.0.0');
   new Logger('bootstrap').log(`Njia core listening on :${config.get('PORT')} (${config.get('NODE_ENV')})`);
 }
+
+// Local runs read services/core/.env when it exists; the real environment always wins.
+loadDotEnvFile();
 
 void bootstrap();

@@ -1,7 +1,10 @@
+import { loadDotEnvFile } from '../config/dotenv.js';
 import { ConfigService } from '../config/env.js';
 import { createDb } from '../db/db.js';
 
 import { migrate } from '../db/migrate.js';
+
+loadDotEnvFile();
 
 const db = createDb(new ConfigService().get('DATABASE_URL'));
 migrate(db)

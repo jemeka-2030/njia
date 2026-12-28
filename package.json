@@ -19,7 +19,11 @@
     "test:core": "npm test --workspace @njia/core",
     "test:flutter": "for d in packages/ui_kit apps/passenger apps/driver; do (cd $d && flutter pub get && dart format --output=none --set-exit-if-changed lib test && flutter analyze --fatal-infos && flutter test) || exit 1; done",
     "dev:core": "npm run dev --workspace @njia/core",
-    "migrate": "npm run migrate --workspace @njia/core --"
+    "migrate": "npm run migrate --workspace @njia/core --",
+    "db:start": "npm run db:start --workspace @njia/core",
+    "db:stop": "npm run db:stop --workspace @njia/core",
+    "db:status": "npm run db:status --workspace @njia/core",
+    "seed": "npm run seed --workspace @njia/core"
   },
   "devDependencies": {
     "jest": "^30.2.0",

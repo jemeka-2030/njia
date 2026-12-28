@@ -11,7 +11,10 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "migrate": "tsx src/scripts/migrate.ts",
-    "seed": "tsx src/scripts/seed.ts"
+    "seed": "tsx src/scripts/seed.ts",
+    "db:start": "tsx src/scripts/dev-db.ts start",
+    "db:stop": "tsx src/scripts/dev-db.ts stop",
+    "db:status": "tsx src/scripts/dev-db.ts status"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",
@@ -20,6 +23,7 @@
     "@nestjs/platform-socket.io": "^12.7.6",
     "@nestjs/websockets": "^12.7.6",
     "@njia/domain": "*",
+    "@njia/design-tokens": "*",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
