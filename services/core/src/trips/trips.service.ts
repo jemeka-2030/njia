@@ -7,6 +7,7 @@ import {
   Settlement,
   Trip,
   TripCommand,
+  TERMINAL_STATUSES as TERMINAL,
   TripEvent,
   TripStatus,
   applyCommand,
@@ -199,8 +200,10 @@ export class TripsService {
     if (!row) throw notFound('Trip');
     const trip = toTrip(row);
     let applied: { trip: Trip; events: TripEvent[] };
+    let commandType: TripCommand['type'] | null = null;
     try {
       const { command, actor } = make(trip);
+      commandType = command.type;
       const result = applyCommand(trip, command, actor, new Date());
       applied = { trip: result.trip, events: result.events };
     } catch (e) {
@@ -215,6 +218,15 @@ export class TripsService {
     await this.persist(q, applied.trip);
     await this.persistEvents(q, applied.trip.id, applied.events);
     await this.syncDriver(q, applied.trip, trip);
+    // A cancelled trip closes any offer still open, so no driver is shown a dead offer.
+    if (TERMINAL.has(applied.trip.status)) {
+      await q("update offers set outcome = 'LOST', settled_at = now() where trip_id = $1 and outcome is null", [tripId]);
+    }
+    // A trip returning to the queue because its driver cancelled, or re-queued by
+    // a retry, starts a fresh search — the old offer round is discarded.
+    if (applied.trip.status === TripStatus.SEARCHING && trip.status !== TripStatus.SEARCHING && (commandType === 'RETRY' || commandType === 'DRIVER_CANCEL')) {
+      await q('delete from dispatch_rounds where trip_id = $1', [tripId]);
+    }
     return applied;
   }
 
@@ -228,7 +240,7 @@ export class TripsService {
 
   async persistEvents(q: QueryFn, tripId: string, events: TripEvent[]): Promise<void> {
     if (!events.length) return;
-    const seqRes = await q<{ next: string }>('select coalesce(max(seq), 0) + 1::text as next from trip_events where trip_id = $1', [tripId]);
+    const seqRes = await q<{ next: string }>('select (coalesce(max(seq), 0) + 1)::text as next from trip_events where trip_id = $1', [tripId]);
     let seq = Number(seqRes.rows[0].next);
     for (const e of events) {
       await q('insert into trip_events (trip_id, seq, type, status, actor, at, data) values ($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb)', [tripId, seq, e.type, e.status, JSON.stringify(e.actor), e.at, JSON.stringify(e.data)]);
@@ -253,10 +265,16 @@ export class TripsService {
     return res.rows.map((r) => ({ type: r.type as TripEvent['type'], tripId, status: r.status, actor: r.actor, at: new Date(r.at).toISOString(), data: r.data, seq: Number(r.seq) }));
   }
 
-  private async requirePassenger(q: Tx, tripId: string, user: AuthUser): Promise<void> {
-    const t = await this.getRow(q, tripId, true);
-    if (!t) throw notFound('Trip');
-    if (t.passenger_id !== user.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+  private async assertPassenger(tripId: string, user: AuthUser): Promise<void> {
+    const row = await this.getRow(this.db.query, tripId);
+    if (!row) throw notFound('Trip');
+    if (row.passenger_id !== user.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+  }
+
+  private async assertDriver(tripId: string, user: AuthUser): Promise<void> {
+    const row = await this.getRow(this.db.query, tripId);
+    if (!row) throw notFound('Trip');
+    if (row.driver_id !== user.userId) throw forbidden('NOT_ASSIGNED_DRIVER', 'Only the assigned driver may do that.');
   }
 
   private async requireDriver(q: Tx, tripId: string, user: AuthUser): Promise<Trip> {
@@ -267,47 +285,57 @@ export class TripsService {
     return trip;
   }
 
-  async cancel(user: AuthUser, tripId: string, reason: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requirePassenger(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'CANCEL', reason: `PASSENGER: ${reason}`.slice(0, 120) }, actor: actorOf(user) }))).trip;
+  /**
+   * Runs a user command in one transaction. A domain rejection (wrong PIN,
+   * illegal transition) has usually persisted a side effect such as a failed
+   * attempt counter, so the transaction commits and the error is raised after.
+   */
+  private async runCommand(tripId: string, make: (trip: Trip) => { command: TripCommand; actor: Actor }): Promise<Trip> {
+    let failure: AppError | null = null;
+    const trip = await this.db.tx(async (q) => {
+      try {
+        return (await this.apply(q, tripId, make)).trip;
+      } catch (e) {
+        if (e instanceof AppError) {
+          failure = e;
+          return null;
+        }
+        throw e;
+      }
     });
+    if (failure) throw failure;
+    return trip!;
+  }
+
+  async cancel(user: AuthUser, tripId: string, reason: string): Promise<Trip> {
+    await this.assertPassenger(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'CANCEL', reason: `PASSENGER: ${reason}`.slice(0, 120) }, actor: actorOf(user) }));
   }
 
   async retry(user: AuthUser, tripId: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requirePassenger(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'RETRY' }, actor: actorOf(user) }))).trip;
-    });
+    await this.assertPassenger(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'RETRY' }, actor: actorOf(user) }));
   }
 
   async startPickup(user: AuthUser, tripId: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requireDriver(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'START_PICKUP' }, actor: actorOf(user) }))).trip;
-    });
+    await this.assertDriver(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'START_PICKUP' }, actor: actorOf(user) }));
   }
 
   async arrive(user: AuthUser, tripId: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requireDriver(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'ARRIVE' }, actor: actorOf(user) }))).trip;
-    });
+    await this.assertDriver(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'ARRIVE' }, actor: actorOf(user) }));
   }
 
   async driverCancel(user: AuthUser, tripId: string, reason: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requireDriver(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'DRIVER_CANCEL', reason: reason.slice(0, 60) }, actor: actorOf(user) }))).trip;
-    });
+    await this.assertDriver(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'DRIVER_CANCEL', reason: reason.slice(0, 60) }, actor: actorOf(user) }));
   }
 
   /** Driver types the passenger's PIN to start the meter. */
   async startTrip(user: AuthUser, tripId: string, pin: string): Promise<Trip> {
-    return this.db.tx(async (q) => {
-      await this.requireDriver(q, tripId, user);
-      return (await this.apply(q, tripId, () => ({ command: { type: 'START_TRIP', pin }, actor: actorOf(user) }))).trip;
-    });
+    await this.assertDriver(tripId, user);
+    return this.runCommand(tripId, () => ({ command: { type: 'START_TRIP', pin }, actor: actorOf(user) }));
   }
 
   /** Ends the trip: recomputes the fare from the real route, explains any change, settles the driver, posts the ledger. */
@@ -370,7 +398,7 @@ export class TripsService {
     const row = await this.getRow(q, tripId, true);
     if (!row) throw notFound('Trip');
     await q('update trips set payment_state = $2, updated_at = now() where id = $1', [tripId, state]);
-    const seq = Number((await q<{ next: string }>('select coalesce(max(seq), 0) + 1::text as next from trip_events where trip_id = $1', [tripId])).rows[0].next);
+    const seq = Number((await q<{ next: string }>('select (coalesce(max(seq), 0) + 1)::text as next from trip_events where trip_id = $1', [tripId])).rows[0].next);
     await q('insert into trip_events (trip_id, seq, type, status, actor, at, data) values ($1,$2,$3,$4,$5::jsonb,now(),$6::jsonb)', [tripId, seq, 'trip.payment_updated', row.status, JSON.stringify(SYSTEM), JSON.stringify({ state, ...detail })]);
     await this.outbox.enqueue(q, 'trip.event', { type: 'trip.payment_updated', tripId, status: row.status, actor: SYSTEM, at: new Date().toISOString(), data: { state, ...detail }, seq });
   }

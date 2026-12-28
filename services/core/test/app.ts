@@ -36,6 +36,8 @@ export async function freshSchema(): Promise<void> {
   const db = createDb(testDbUrl(), 2);
   try {
     await migrate(db);
+    const { seedReferenceData } = await import('../src/seed/reference-data.js');
+    await seedReferenceData(db);
   } finally {
     await db.close();
   }
@@ -45,7 +47,7 @@ export async function freshSchema(): Promise<void> {
 export async function createTestApp(env: Partial<Record<string, string>> = {}): Promise<TestApp> {
   applyTestEnv(env);
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: process.env.NJIA_TEST_LOG ? ['error', 'warn', 'log'] : false, rawBody: true });
   configureApp(app, app.get(ConfigService));
   await app.init();
   await app.listen(0);

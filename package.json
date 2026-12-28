@@ -2,15 +2,17 @@
   "name": "njia",
   "private": true,
   "version": "0.1.0",
-  "description": "Njia — Nairobi-first ride-hailing platform",
-  "engines": { "node": ">=24 <25" },
+  "description": "Njia \u2014 Nairobi-first ride-hailing platform",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "workspaces": [
     "packages/*",
     "services/*",
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present --order=node-desc",
+    "build": "npm run build --workspace @njia/domain && npm run build --workspace @njia/design-tokens && npm run build --workspace @njia/core",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:domain": "npm test --workspace @njia/domain",

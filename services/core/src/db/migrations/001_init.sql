@@ -151,6 +151,7 @@ create table trip_events (
 
 create table dispatch_rounds (
   trip_id text primary key references trips (id) on delete cascade,
+  tag text not null default '0',
   candidates jsonb not null,
   ttl_ms int not null,
   status text not null check (status in ('open', 'matched', 'exhausted')),
@@ -167,10 +168,12 @@ create table offers (
   offered_at timestamptz not null,
   expires_at timestamptz not null,
   settled_at timestamptz,
-  meta jsonb not null default '{}',
-  unique (trip_id, round_index)
+  meta jsonb not null default '{}'
+  -- ids are unique across rounds; (trip_id, round_index) repeats after a reassignment or retry.
 );
 create index offers_driver_idx on offers (driver_id, outcome) where outcome is null;
+-- A driver holds at most one open offer at a time.
+create unique index offers_one_open_per_driver on offers (driver_id) where outcome is null;
 
 create table journal_entries (
   id text primary key,

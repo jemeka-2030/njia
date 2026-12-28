@@ -6,7 +6,9 @@ import { badRequest } from './errors.js';
 export class ZodPipe<T extends ZodType> implements PipeTransform {
   constructor(private readonly schema: T) {}
   transform(value: unknown, _metadata: ArgumentMetadata) {
-    const parsed = this.schema.safeParse(value);
+    // An absent body is an empty one, so optional-only schemas accept `POST /x` with no payload.
+    // An absent body is fine for schemas with defaults; object schemas then parse as an empty object.
+    const parsed = value === undefined && !this.schema.safeParse(undefined).success ? this.schema.safeParse({}) : this.schema.safeParse(value);
     if (!parsed.success) {
       throw badRequest(
         'VALIDATION',

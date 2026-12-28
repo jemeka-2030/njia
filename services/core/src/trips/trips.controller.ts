@@ -79,9 +79,10 @@ export class TripsController {
     return this.trips.completeTrip(req.user!, tripId, body as never);
   }
 
+  /** Drivers cancel through their own path so the two roles never collide. */
   @Roles('driver')
   @HttpCode(200)
-  @Post('trips/:tripId/cancel')
+  @Post('trips/:tripId/driver-cancel')
   driverCancel(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string, @Body(new ZodPipe(Reason)) body: { reason?: string }) {
     return this.trips.driverCancel(req.user!, tripId, body.reason ?? 'DRIVER_CANCELLED').then((trip) => ({ trip }));
   }

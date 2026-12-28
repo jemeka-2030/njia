@@ -6,12 +6,26 @@ interface ErrorBody {
   error: { code: string; message: string; details?: unknown };
 }
 
-/** Every failure leaves the API in one shape: { error: { code, message, details? } }. */
+/**
+ * HTTP: every failure leaves the API in one shape: { error: { code, message, details? } }.
+ * Socket.IO handlers receive a structured `exception` event instead.
+ */
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger('HttpException');
 
   catch(exception: unknown, host: ArgumentsHost): void {
+    if (host.getType() !== 'http') {
+      // Never leak internals over the socket; clients get a code they can act on.
+      const client = host.switchToWs().getClient<{ emit: (event: string, payload: unknown) => void }>();
+      const payload = exception instanceof AppError ? { status: 'error', code: exception.code, message: exception.message } : { status: 'error', message: 'Something went wrong on our side. Please try again.' };
+      client.emit('exception', payload);
+      if (!(exception instanceof AppError)) {
+        const err = exception as Error;
+        this.logger.error(`ws handler → ${err?.message}`, err?.stack);
+      }
+      return;
+    }
     const res = host.switchToHttp().getResponse();
     const req = host.switchToHttp().getRequest();
     let status = 500;

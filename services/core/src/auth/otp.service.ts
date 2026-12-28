@@ -24,6 +24,8 @@ export interface AuthenticatedUser {
 
 const OTP_RATE_LIMIT_PER_MINUTE = 5;
 
+type VerifyOutcome = { ok: true; user: AuthenticatedUser } | { ok: false; code: string; message: string };
+
 /** Phone OTP sign-in. Codes are stored hashed, expire, and have an attempt limit. */
 @Injectable()
 export class OtpService {
@@ -50,25 +52,27 @@ export class OtpService {
     return { expiresInSeconds: this.config.get('OTP_TTL_SECONDS'), retryAfterSeconds: 30 };
   }
 
+  /** Verifies a code. Wrong attempts are counted durably — the counter survives the failure. */
   async verify(phone: string, code: string): Promise<AuthenticatedUser> {
     const user = await this.findUser(phone);
     if (!user) throw unauthorized('BAD_CODE', 'That code is not right.');
-    return this.db.tx(async (q) => {
+    const outcome = await this.db.tx(async (q): Promise<VerifyOutcome> => {
       const res = await q<{ id: string; code_hash: string; attempts: number; consumed_at: Date | null; expires_at: Date }>(
         'select id, code_hash, attempts, consumed_at, expires_at from otp_codes where user_id = $1 and consumed_at is null order by created_at desc limit 1 for update',
         [user.id],
       );
       const row = res.rows[0];
-      const maxAttempts = this.config.get('OTP_MAX_ATTEMPTS');
-      if (!row || new Date(row.expires_at).getTime() <= Date.now()) throw unauthorized('CODE_EXPIRED', 'That code has expired. Request a new one.');
-      if (row.attempts >= maxAttempts) throw unauthorized('TOO_MANY_ATTEMPTS', 'Too many wrong codes. Request a new one.');
+      if (!row || new Date(row.expires_at).getTime() <= Date.now()) return { ok: false, code: 'CODE_EXPIRED', message: 'That code has expired. Request a new one.' };
+      if (row.attempts >= this.config.get('OTP_MAX_ATTEMPTS')) return { ok: false, code: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong codes. Request a new one.' };
       if (row.code_hash !== sha256(`${user.id}:${code}`)) {
         await q('update otp_codes set attempts = attempts + 1 where id = $1', [row.id]);
-        throw unauthorized('BAD_CODE', 'That code is not right.');
+        return { ok: false, code: 'BAD_CODE', 'message': 'That code is not right.' };
       }
       await q('update otp_codes set consumed_at = now() where id = $1', [row.id]);
-      return { id: user.id, phone: user.phone, role: user.role };
+      return { ok: true, user: { id: user.id, phone: user.phone, role: user.role } };
     });
+    if (!outcome.ok) throw unauthorized(outcome.code, outcome.message);
+    return outcome.user;
   }
 
   private async findUser(phone: string): Promise<UserRow | null> {

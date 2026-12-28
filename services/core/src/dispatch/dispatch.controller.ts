@@ -5,7 +5,7 @@ import type { RequestWithUser } from '../common/auth.guards.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { DispatchService } from './dispatch.service.js';
 
-const OfferId = z.string().regex(/^trip_[a-z0-9]{6,24}#\d{1,3}$/);
+const OfferId = z.string().regex(/^trip_[a-z0-9]{6,24}\.r[a-z0-9]{1,8}o\d{1,3}$/);
 
 @Controller('v1')
 export class DispatchController {

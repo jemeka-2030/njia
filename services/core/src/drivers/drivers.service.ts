@@ -147,7 +147,7 @@ export class DriversService {
         await q('update drivers set lat = $2, lng = $3, location_at = $4, updated_at = now() where user_id = $1', [userId, lat, lng, new Date(at!)]);
         await q(
           `insert into locations (driver_id, at, lat, lng, trip_id)
-           select $1, x.at::timestamptz, x.lat, x.lng, $5 from jsonb_to_recordset($2::jsonb) as x(at text, lat float8, lng float8)`,
+           select $1, x.at::timestamptz, x.lat, x.lng, $3 from jsonb_to_recordset($2::jsonb) as x(at text, lat float8, lng float8)`,
           [userId, JSON.stringify(accepted), d.active_trip_id],
         );
         const last = accepted[accepted.length - 1];

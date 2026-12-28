@@ -46,6 +46,17 @@ export async function createDriver(
   return s;
 }
 
+/** A verified driver with valid documents who is offline and has never sent a location. */
+export async function createVerifiedOfflineDriver(t: TestApp): Promise<Session> {
+  const s = await signup(t, 'driver');
+  for (const type of REQUIRED_DOCUMENTS) {
+    await t.http().post('/v1/driver/documents').set(bearer(s)).send({ type, expiresAt: '2030-01-01T00:00:00.000Z', storageKey: `docs/${s.userId}/${type}.jpg` }).expect(201);
+  }
+  const adminId = await ensureAdmin(t);
+  await t.http().post(`/v1/admin/drivers/${s.userId}/verify`).set('Authorization', `Bearer ${adminId}`).expect(200);
+  return s;
+}
+
 /** There is no public admin sign-up; tests mint an admin directly. */
 export async function ensureAdmin(t: TestApp): Promise<string> {
   const existing = await t.db.query<{ id: string }>("select id from users where role = 'admin' limit 1");
@@ -58,7 +69,8 @@ export async function ensureAdmin(t: TestApp): Promise<string> {
 }
 
 /** A quote for a passenger: home → a point ~N metres east. */
-export async function getQuote(t: TestApp, pax: Session, origin = { lat: -1.2921, lng: 36.8219, name: 'Stage A' }, destination = { lat: -1.2921, lng: 36.8619, name: 'Stage B' }) {
+type Place = { lat: number; lng: number; name?: string };
+export async function getQuote(t: TestApp, pax: Session, origin: Place = { lat: -1.2921, lng: 36.8219, name: 'Stage A' }, destination: Place = { lat: -1.2921, lng: 36.8619, name: 'Stage B' }) {
   const res = await t.http().post('/v1/quotes').set(bearer(pax)).send({ origin, destination, tripClass: 'tatu' }).expect(200);
   return res.body;
 }

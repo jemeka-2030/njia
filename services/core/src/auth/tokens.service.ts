@@ -15,6 +15,8 @@ export interface TokenPair {
   expiresInSeconds: number;
 }
 
+type Redeemed = { ok: true; userId: string; role: Role; deviceId: string | null; family: string } | { ok: false; code: string; message: string };
+
 interface RefreshRow {
   id: string;
   family: string;
@@ -50,24 +52,31 @@ export class TokensService {
 
   /** Refresh-token rotation. Presenting a revoked token means theft: the whole family is revoked. */
   async rotate(refreshToken: string): Promise<TokenPair> {
-    const user = await this.db.tx(async (q) => this.redeem(q, refreshToken));
-    return this.issue(user.userId, user.role, user.deviceId ?? undefined, user.family);
+    const outcome = await this.db.tx(async (q) => this.redeem(q, refreshToken));
+    if ('code' in outcome) throw unauthorized(outcome.code, outcome.message);
+    return this.issue(outcome.userId, outcome.role, outcome.deviceId ?? undefined, outcome.family);
   }
 
-  async redeem(q: Tx, refreshToken: string): Promise<{ userId: string; role: Role; deviceId: string | null; family: string }> {
+  /**
+   * Redeems a refresh token inside a transaction. Revocation writes must
+   * commit, so failures are returned (and thrown by the caller after commit)
+   * rather than thrown through the transaction.
+   */
+  async redeem(q: Tx, refreshToken: string): Promise<Redeemed> {
     const hash = sha256(refreshToken);
     const res = await q<RefreshRow & { role: string; device_id: string | null; expires_at: Date }>(
       'select r.id, r.family, r.user_id, r.revoked_at, r.device_id, r.expires_at, u.role from refresh_tokens r join users u on u.id = r.user_id where r.token_hash = $1 for update of r',
       [hash],
     );
     const row = res.rows[0];
-    if (!row || new Date(row.expires_at).getTime() <= Date.now()) throw unauthorized('INVALID_REFRESH', 'Please sign in again.');
+    if (!row || new Date(row.expires_at).getTime() <= Date.now()) return { ok: false, code: 'INVALID_REFRESH', message: 'Please sign in again.' };
     if (row.revoked_at !== null) {
+      // Reuse of a rotated token: assume theft and revoke everything in the family.
       await q('update refresh_tokens set revoked_at = now() where family = $1 and revoked_at is null', [row.family]);
-      throw unauthorized('REFRESH_REUSE', 'This session was revoked for security reasons. Please sign in again.');
+      return { ok: false, code: 'REFRESH_REUSE', message: 'This session was revoked for security reasons. Please sign in again.' };
     }
     await q('update refresh_tokens set revoked_at = now() where id = $1', [row.id]);
-    return { userId: row.user_id, role: row.role as Role, deviceId: row.device_id, family: row.family };
+    return { ok: true, userId: row.user_id, role: row.role as Role, deviceId: row.device_id, family: row.family };
   }
 
   async logout(refreshToken: string): Promise<void> {

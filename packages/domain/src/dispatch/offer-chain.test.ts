@@ -8,7 +8,7 @@ describe('offer round — one driver at a time', () => {
   it('opens with an offer to the top-ranked driver', () => {
     const r = openRound('trip_1', IDS, TTL, T0);
     expect(r.status).toBe('open');
-    expect(currentOffer(r)).toMatchObject({ offerId: 'trip_1#0', driverId: 'a', outcome: null, offeredAtMs: T0, expiresAtMs: T0 + TTL });
+    expect(currentOffer(r)).toMatchObject({ offerId: 'trip_1.r0o0', driverId: 'a', outcome: null, offeredAtMs: T0, expiresAtMs: T0 + TTL });
     expect(attemptsMade(r)).toBe(1);
   });
 
@@ -30,7 +30,7 @@ describe('offer round — one driver at a time', () => {
     for (let i = 0; i < IDS.length; i++) r = expireIfStale(r, currentOffer(r)!.expiresAtMs);
     expect(r.status).toBe('exhausted');
     expect(r.attempts.map((a) => a.outcome)).toEqual(['EXPIRED', 'EXPIRED', 'EXPIRED']);
-    expect(offerIdFor('trip_1', 2)).toBe('trip_1#2');
+    expect(offerIdFor('trip_1', 2)).toBe('trip_1.r0o2');
   });
 
   it('an empty candidate list is exhausted immediately', () => {
@@ -87,6 +87,8 @@ describe('offer round — guards', () => {
 
   it('rejects a nonsensical TTL and leaves rounds immutable', () => {
     expect(() => openRound('trip_1', IDS, 0, T0)).toThrow(/ttl/);
+    expect(() => openRound('trip_1', IDS, TTL, T0, 'bad tag')).toThrow(/tag/);
+    expect(currentOffer(openRound('trip_1', IDS, TTL, T0, 'ab12'))?.offerId).toBe('trip_1.rab12o0');
     const r = openRound('trip_1', IDS, TTL, T0);
     const before = JSON.stringify(r);
     settle(r, 'a', 'DECLINED', T0 + 1);

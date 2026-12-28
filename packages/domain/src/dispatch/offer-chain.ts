@@ -19,6 +19,8 @@ export type RoundStatus = 'open' | 'matched' | 'exhausted';
 
 export interface OfferRound {
   tripId: string;
+  /** Distinguishes rounds for the same trip (reassignment, retry) so offer ids never collide. */
+  tag: string;
   candidateIds: string[];
   ttlMs: number;
   status: RoundStatus;
@@ -35,7 +37,8 @@ export class OfferRoundError extends Error {
   }
 }
 
-export const offerIdFor = (tripId: string, index: number) => `${tripId}#${index}`;
+/** URL-safe and unique across rounds: `<trip>.r<tag>o<index>`. Never use `#` — clients cut it as a fragment. */
+export const offerIdFor = (tripId: string, index: number, tag = '0') => `${tripId}.r${tag}o${index}`;
 
 export function currentOffer(round: OfferRound): OfferAttempt | null {
   const last = round.attempts[round.attempts.length - 1];
@@ -43,9 +46,10 @@ export function currentOffer(round: OfferRound): OfferAttempt | null {
 }
 
 /** Opens a round and makes the first offer immediately. */
-export function openRound(tripId: string, candidateIds: string[], ttlMs: number, nowMs: number): OfferRound {
+export function openRound(tripId: string, candidateIds: string[], ttlMs: number, nowMs: number, tag = '0'): OfferRound {
+  if (!/^[a-z0-9]{1,8}$/.test(tag)) throw new Error('round tag must be 1–8 lowercase alphanumeric characters');
   if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) throw new Error('ttlMs must be a positive integer');
-  const base: OfferRound = { tripId, candidateIds, ttlMs, status: candidateIds.length ? 'open' : 'exhausted', attempts: [] };
+  const base: OfferRound = { tripId, tag, candidateIds, ttlMs, status: candidateIds.length ? 'open' : 'exhausted', attempts: [] };
   return candidateIds.length ? advance(base, nowMs) : base;
 }
 
@@ -53,7 +57,7 @@ function advance(round: OfferRound, nowMs: number): OfferRound {
   const index = round.attempts.length;
   if (index >= round.candidateIds.length) return { ...round, status: 'exhausted' };
   const attempt: OfferAttempt = {
-    offerId: offerIdFor(round.tripId, index),
+    offerId: offerIdFor(round.tripId, index, round.tag),
     driverId: round.candidateIds[index],
     outcome: null,
     offeredAtMs: nowMs,

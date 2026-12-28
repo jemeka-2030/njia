@@ -52,7 +52,7 @@ export class PaymentsService {
   /** Starts an M-Pesa collection for a completed trip. */
   async initiate(user: AuthUser, tripId: string): Promise<Record<string, unknown>> {
     return this.db.tx(async (q) => {
-      const trip = (await q<{ id: string; passenger_id: string; payment_method: string; payment_state: string; final_breakdown: { total_minor: number } | null }>('select * from trips where id = $1 for update', [tripId])).rows[0];
+      const trip = (await q<{ id: string; passenger_id: string; payment_method: string; payment_state: string; final_breakdown: { totalMinor: number } | null }>('select * from trips where id = $1 for update', [tripId])).rows[0];
       if (!trip) throw notFound('Trip');
       if (trip.passenger_id !== user.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
       if (trip.payment_method !== 'mpesa') throw conflict('NOT_MPESA_TRIP', 'This trip is paid in cash.');
@@ -61,19 +61,19 @@ export class PaymentsService {
       const intentId = newId('pay');
       const providerIntent = await this.provider.createIntent({
         intentId,
-        amountMinor: trip.final_breakdown.total_minor,
+        amountMinor: trip.final_breakdown.totalMinor,
         currency: 'KES',
         reference: tripId,
         phone: (await q<{ phone: string }>('select phone from users where id = $1', [user.userId])).rows[0]?.phone ?? null,
       });
       await q(
         'insert into payment_intents (id, trip_id, passenger_id, provider, method, amount_minor, currency, status, provider_transaction_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-        [intentId, tripId, user.userId, this.provider.name, 'mpesa', trip.final_breakdown.total_minor, 'KES', 'pending', providerIntent.providerTransactionId],
+        [intentId, tripId, user.userId, this.provider.name, 'mpesa', trip.final_breakdown.totalMinor, 'KES', 'pending', providerIntent.providerTransactionId],
       );
       await this.trips.setPaymentState(q, tripId, 'pending', { intentId });
       return {
         intentId,
-        amountMinor: trip.final_breakdown.total_minor,
+        amountMinor: trip.final_breakdown.totalMinor,
         currency: 'KES',
         status: 'pending',
         instructions: 'Enter your M-Pesa PIN when prompted.',

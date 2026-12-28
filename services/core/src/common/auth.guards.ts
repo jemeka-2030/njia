@@ -24,6 +24,8 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   canActivate(ctx: ExecutionContext): boolean {
+    // Only HTTP routes: Socket.IO gateways authenticate in their own handshake hook.
+    if (ctx.getType() !== 'http') return true;
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()]) ?? false;
     if (isPublic) return true;
     const req = ctx.switchToHttp().getRequest<RequestWithUser>();
@@ -42,6 +44,7 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
+    if (ctx.getType() !== 'http') return true;
     const roles = this.reflector.getAllAndOverride<Role[]>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (!roles || roles.length === 0) return true;
     const req = ctx.switchToHttp().getRequest<RequestWithUser>();

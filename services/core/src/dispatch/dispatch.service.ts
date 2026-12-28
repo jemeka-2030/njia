@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { Actor, Candidate, OfferRound, RankReason, Trip, TripStatus, attemptsMade, checkEligibility, currentOffer, expireIfStale, openRound, rankCandidates, settleTrip, settle as settleRoundFn } from '@njia/domain';
 import { ConfigService } from '../config/env.js';
 import { conflict, notFound } from '../common/errors.js';
@@ -25,6 +26,7 @@ export interface OfferRow {
 
 interface RoundRow {
   trip_id: string;
+  tag: string;
   candidates: Array<{ driverId: string; reasons: RankReason[] }>;
   ttl_ms: number;
   status: 'open' | 'matched' | 'exhausted';
@@ -98,8 +100,10 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
     if (!round) {
       const trip = await this.lockedTrip(q, tripId);
       if (!trip || trip.status !== TripStatus.SEARCHING) return false;
-      round = openRound(tripId, await this.findCandidates(q, trip, now), ttl, now);
-      await this.saveRound(q, round, now);
+      const ranked = await this.findCandidates(q, trip, now);
+      // A fresh random tag makes this round's offer ids unique across reassignments and retries.
+      round = openRound(tripId, ranked.map((c) => c.driverId), ttl, now, randomBytes(3).toString('hex'));
+      await this.saveRound(q, round, now, ranked);
     } else {
       const next = expireIfStale(round, now);
       if (next !== round) {
@@ -120,16 +124,16 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
   }
 
   private toRound(row: RoundRow): OfferRound {
-    return { tripId: row.trip_id, candidateIds: row.candidates.map((c) => c.driverId), ttlMs: row.ttl_ms, status: row.status, attempts: row.attempts };
+    return { tripId: row.trip_id, tag: row.tag, candidateIds: row.candidates.map((c) => c.driverId), ttlMs: row.ttl_ms, status: row.status, attempts: row.attempts };
   }
 
-  private async saveRound(q: Tx, round: OfferRound, now: number): Promise<void> {
+  private async saveRound(q: Tx, round: OfferRound, now: number, ranked?: RoundRow['candidates']): Promise<void> {
     const row = (await q<{ candidates: RoundRow['candidates'] }>('select candidates from dispatch_rounds where trip_id = $1 for update', [round.tripId])).rows[0];
-    const candidates = row?.candidates ?? [];
+    const candidates = row?.candidates ?? ranked ?? [];
     const merged = round.candidateIds.map((driverId) => candidates.find((c) => c.driverId === driverId) ?? { driverId, reasons: [] });
     await q(
-      'insert into dispatch_rounds (trip_id, candidates, ttl_ms, status, attempts, updated_at) values ($1, $2::jsonb, $3, $4, $5::jsonb, $6) on conflict (trip_id) do update set candidates = excluded.candidates, ttl_ms = excluded.ttl_ms, status = excluded.status, attempts = excluded.attempts, updated_at = excluded.updated_at',
-      [round.tripId, JSON.stringify(merged), round.ttlMs, round.status, JSON.stringify(round.attempts), new Date(now)],
+      'insert into dispatch_rounds (trip_id, tag, candidates, ttl_ms, status, attempts, updated_at) values ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7) on conflict (trip_id) do update set tag = excluded.tag, candidates = excluded.candidates, ttl_ms = excluded.ttl_ms, status = excluded.status, attempts = excluded.attempts, updated_at = excluded.updated_at',
+      [round.tripId, round.tag, JSON.stringify(merged), round.ttlMs, round.status, JSON.stringify(round.attempts), new Date(now)],
     );
   }
 
@@ -172,7 +176,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
   // ---------- candidate search ----------
 
   /** Pre-filters by box and freshness in SQL, then applies eligibility and ranking. */
-  private async findCandidates(q: Tx, trip: Trip, now: number): Promise<string[]> {
+  private async findCandidates(q: Tx, trip: Trip, now: number): Promise<RoundRow['candidates']> {
     const radius = this.config.get('DISPATCH_RADIUS_METERS');
     const bb = boundingBox(trip.pickup.lat, trip.pickup.lng, radius);
     const rows = await q<{ id: string; lat: number; lng: number; idle: number; accepted: number; declined: number }>(
@@ -184,6 +188,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
            select online_at from availability_sessions a where a.driver_id = d.user_id order by online_at desc limit 1
          ) s on true
         where d.online and d.status = 'verified' and d.active_trip_id is null
+          and not exists (select 1 from offers o where o.driver_id = d.user_id and o.outcome is null and o.expires_at > now())
           and d.lat is not null and d.lat between $1 and $2 and d.lng between $3 and $4
           and d.location_at > to_timestamp($5 / 1000.0)
           and (d.rest_locked_until is null or d.rest_locked_until <= now())
@@ -218,21 +223,23 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       offered: ranked.map((c) => ({ driverId: c.driverId, reasons: c.reasons })),
     };
     await this.outbox.enqueue(q, 'dispatch.decision', audit);
-    return ranked.map((c) => c.driverId);
+    return ranked.map((c) => ({ driverId: c.driverId, reasons: c.reasons }));
   }
 
   // ---------- driver-facing ----------
 
   /** The driver's open offer, with the destination staged to its zone and the take-home amount. */
-  async currentOfferFor(driverUserId: string): Promise<Record<string, unknown> | null> {
+  /** An explicit `{ offer: null }` means nothing is open right now — never an empty body. */
+  async currentOfferFor(driverUserId: string): Promise<{ offer: Record<string, unknown> | null }> {
     const offer = (await this.db.query<OfferRow>("select * from offers where driver_id = $1 and outcome is null and expires_at > now() order by offered_at desc limit 1", [driverUserId])).rows[0];
-    if (!offer) return null;
+    if (!offer) return { offer: null };
     const trip = await this.trips.get(offer.trip_id);
     const driver = (await this.db.query<{ lat: number | null; lng: number | null; platform_fee_bps: number; fixed_fee_minor: number }>('select lat, lng, platform_fee_bps, fixed_fee_minor from drivers where user_id = $1', [driverUserId])).rows[0];
-    if (!trip || !driver) return null;
+    if (!trip || !driver) return { offer: null };
     const terms = { platformFeeBps: driver.platform_fee_bps, fixedFeeMinor: driver.fixed_fee_minor, effectiveFrom: '', termsVersion: 1 };
     const pickupDistance = driver.lat === null ? null : Math.round(distanceMeters(driver.lat, driver.lng!, trip.pickup.lat, trip.pickup.lng));
     return {
+      offer: {
       offerId: offer.id,
       tripId: trip.id,
       tripClass: trip.tripClass,
@@ -247,6 +254,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       driverNetMinor: settleTrip(trip.quotedMinor, 'KES', terms).driverNetMinor,
       platformFeeMinor: settleTrip(trip.quotedMinor, 'KES', terms).platformFeeMinor,
       reasons: offer.meta?.reasons ?? [],
+      },
     };
   }
 

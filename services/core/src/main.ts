@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
 import { ConfigService } from './config/env.js';
 import { configureApp } from './bootstrap.js';
@@ -9,7 +10,7 @@ import { migrate } from './db/migrate.js';
 
 async function bootstrap(): Promise<void> {
   const level = (process.env.LOG_LEVEL ?? 'log') as 'log' | 'error' | 'warn' | 'debug' | 'verbose' | 'fatal';
-  const app = await NestFactory.create(AppModule, { logger: [level] });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: [level], rawBody: true });
   const config = app.get(ConfigService);
   if (config.get('MIGRATE_ON_START') === 'true') {
     const applied = await migrate(app.get<Db>(DB));
