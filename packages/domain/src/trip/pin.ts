@@ -4,7 +4,7 @@ import { createHash, randomInt } from 'node:crypto';
 export const PIN_LENGTH = 4;
 export const MAX_PIN_ATTEMPTS = 3;
 
-export function generatePin(rng: (max: never) => number = randomInt): string {
+export function generatePin(rng: (max: number) => number = randomInt): string {
   return Array.from({ length: PIN_LENGTH }, () => String(rng(10))).join('');
 }
 

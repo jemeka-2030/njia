@@ -1,6 +1,6 @@
-import { Currency, mulBps } from '../money/money';
+import { mulBps } from '../money/money';
 import { FareRule } from './fare-rules';
-import { FareBreakdown, FareInput, computeFare } from './calculator';
+import { FareInput, computeFare } from './calculator';
 import { Quote } from './quote';
 
 export interface FareChangeLine {

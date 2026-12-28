@@ -1,10 +1,10 @@
-import { Currency, FareRule } from '../money/money';
-import { FareRule as Rule } from '../pricing/fare-rules';
+import { Currency } from '../money/money';
+import { FareRule } from '../pricing/fare-rules';
 
-export { FareRule };
+export type { FareRule };
 
 /** Shared, realistic Nairobi-ish values. Illustrative only — real fares come from the Fare Studio. */
-export const sampleRule: Rule = {
+export const sampleRule: FareRule = {
   id: 'nairobi-standard',
   version: 1,
   currency: 'KES' as Currency,
