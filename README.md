@@ -8,11 +8,11 @@ Njia is a Nairobi-first ride-hailing platform with its own identity: no cloned s
 |---|---|---|
 | Passenger app | `apps/passenger` | Flutter (Android first) |
 | Driver app | `apps/driver` | Flutter |
-| Operations console | `apps/console` | Next.js |
-| Business & fleet portal | `apps/portal` | Next.js |
-| Platform core | `services/core` | NestJS + TypeScript, PostgreSQL, Redis |
+| Operations console | `apps/console` (not started) | Next.js |
+| Business & fleet portal | `apps/portal` (not started) | Next.js |
+| Platform core | `services/core` | NestJS 12 (ESM) + TypeScript, PostgreSQL |
 
-Supporting packages: `packages/domain` (pure business rules), `packages/contracts` (OpenAPI + event schemas), `packages/design-tokens` (the "Wayline" design system source of truth).
+Supporting packages: `packages/domain` (pure business rules), `packages/design-tokens` (the "Wayline" design system source of truth), `packages/ui_kit` (Flutter themes and widgets from those tokens). `packages/contracts` (OpenAPI + event schemas) is planned.
 
 ## Start here
 
@@ -23,7 +23,19 @@ Supporting packages: `packages/domain` (pure business rules), `packages/contract
 
 ## Status
 
-See `docs/STATUS.md` for what is built, what is verified and what is not.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **232 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and app shells are scaffolded and verified by CI only. The web console and portal are not started.
+
+## Quick start
+
+```bash
+npm ci
+npm run build && npm test        # tokens · domain · core
+cp services/core/.env.example services/core/.env
+docker compose -f infra/docker-compose.yml up --build   # Postgres + API on :4000
+npm run seed --workspace @njia/core
+```
+
+How to run, the API and operational rules: `docs/runbook.md`. Architecture decisions: `docs/adr/`.
 
 ## Layout
 
@@ -31,7 +43,7 @@ See `docs/STATUS.md` for what is built, what is verified and what is not.
 apps/            Flutter apps and Next.js web surfaces
 services/core    NestJS platform core (API, dispatch, pricing, ledger, real-time)
 packages/domain  Pure TypeScript business rules (no framework)
-packages/contracts  OpenAPI 3.1 + JSON Schema for every event
+packages/ui_kit   Flutter themes and widgets built from the tokens
 packages/design-tokens  Wayline design tokens (single source of truth)
 infra/           docker compose, Dockerfiles, environment
 docs/            master plan, ADRs, runbook, status

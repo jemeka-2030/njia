@@ -1,0 +1,89 @@
+# Runbook
+
+## Requirements
+
+- Node 24 (ESM packages; Jest needs `--experimental-vm-modules`, already set in the scripts).
+- For the service: PostgreSQL 16+. Tests need no database — they boot an **embedded PostgreSQL 18** (binaries fetched from Maven Central on first run).
+- Flutter stable is only needed to work on `packages/ui_kit`, `apps/passenger`, `apps/driver`.
+
+## Install and verify
+
+```bash
+npm ci
+npm run build        # domain → design-tokens → core
+npm run typecheck
+npm test             # tokens (40) · domain (151) · core (41, real Postgres)
+```
+
+## Run the core locally
+
+```bash
+# Option A: docker (Postgres 16 + PostGIS + API)
+cp services/core/.env.example services/core/.env     # set DATABASE_URL, JWT_SECRET, PAYMENT_WEBHOOK_SECRET
+docker compose -f infra/docker-compose.yml up --build
+npm run seed --workspace @njia/core                   # fare rule v1, zones, stages
+
+# Option B: any Postgres you already have
+export DATABASE_URL=postgres://user:pass@localhost:5432/njia
+export JWT_SECRET=$(openssl rand -hex 32)
+export PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 16)
+npm run dev --workspace @njia/core                    # tsx watch; MIGRATE_ON_START applies migrations
+npm run seed --workspace @njia/core
+```
+
+Health: `GET /healthz` (live) and `GET /readyz` (database + migrations).
+
+### Environment
+
+Everything is validated at boot (`src/config/env.ts`); the process refuses to start on a bad value. See `services/core/.env.example`. The ones that matter:
+
+| Variable | Note |
+|---|---|
+| `JWT_SECRET` | ≥ 32 chars. Also keys the derived pickup PIN. Rotating it invalidates all sessions and changes all outstanding PINs. |
+| `PAYMENT_WEBHOOK_SECRET` | HMAC-SHA256 over the **raw** request body, hex, in `x-njia-signature`. |
+| `OTP_DEV_CODE` | Fixed code for development **only**; ignored in production. |
+| `DISPATCH_TTL_MS` | How long an offer stays open for one driver (12 s). |
+| `LOCATION_STALE_MS` | GPS older than this is treated as absent (60 s). |
+
+Never commit `.env`. Production needs a real SMS provider adapter before launch; today codes are logged by the `console` provider.
+
+## API (v1)
+
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/refresh`, `POST /auth/logout` |
+| Driver | `GET /driver/me`, `POST /driver/availability`, `POST /driver/locations`, `POST /driver/documents`, `GET /driver/offer` |
+| Offers | `POST /offers/:offerId/accept`, `POST /offers/:offerId/decline` |
+| Pricing | `POST /quotes`, `GET /fare-rules/active` |
+| Trips (passenger) | `POST /trips`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay` |
+| Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
+| Admin | `POST /admin/drivers/:id/verify` |
+| Webhooks | `POST /webhooks/payments/:provider` (signed) |
+| Real-time | Socket.IO namespace `/rt`, auth `{ token }`, then `trip:subscribe { tripId }` → `trip:event` |
+
+Errors always look like `{ status, error: { code, message, details? } }`.
+
+### Simulating an M-Pesa callback in development
+
+```bash
+BODY='{"providerTransactionId":"mock_<intentId>","status":"SUCCESS"}'
+SIG=$(node -e "console.log(require('crypto').createHmac('sha256',process.env.PAYMENT_WEBHOOK_SECRET).update(process.argv[1]).digest('hex'))" "$BODY")
+curl -X POST localhost:4000/v1/webhooks/payments/mock -H 'content-type: application/json' -H "x-njia-signature: $SIG" -d "$BODY"
+```
+
+## Operational rules
+
+- **Migrations are forward-only** (`services/core/src/db/migrations/NNN_name.sql`). Each runs in its own transaction and is recorded in `schema_migrations`. `npm run migrate --workspace @njia/core`.
+- **Never edit the ledger.** Post it correctly or post a reversal.
+- Back up with `pg_dump`; the journal and `trip_events` are the audit trail — restore drills are part of Phase 11.
+- Dispatch and the outbox run on `DISPATCH_TICK_MS` timers inside the API process; they are safe to run on several instances (row locks + `FOR UPDATE SKIP LOCKED`).
+- Going offline is refused mid-trip; a driver who reaches the rest limit is forced offline automatically unless a trip is running.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Jest "Must use import to load ES Module" | ran `jest` directly without the ESM flag | use `npm test` (scripts set `NODE_OPTIONS`) |
+| `error TS1272 … import type` | an interface used in a decorated constructor parameter | import it with `import type` |
+| Counters "not persisting" on failure | throwing inside `Db.tx` after a write | return a failure value, commit, then throw (ADR 0007) |
+| Embedded Postgres cannot start | leftover data dir in `/tmp/njia-test-pg-*` or a stale process | `rm -rf /tmp/njia-test-pg-*`; retry |
