@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The journey line: a single unbroken stroke that shows a trip's progress.
 /// It is the one visual Njia is built on — every screen uses it for the journey
@@ -21,17 +21,21 @@ class Ribbon extends StatelessWidget {
   final double height;
   final EdgeInsets padding;
 
+  /// "50 percent" — what a screen reader announces as the value.
+  String get percentLabel => '${(progress * 100).round()} percent';
+
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: padding,
       child: Semantics(
-        label: 'Trip progress ${(progress * 100).round()} percent',
-        value: progress,
+        label: 'Trip progress',
+        value: percentLabel,
         child: SizedBox(
           height: height,
           width: double.infinity,
-          child: CustomPaint(painter: _RibbonPainter(color: color, progress: progress)),
+          child: CustomPaint(
+              painter: _RibbonPainter(color: color, progress: progress)),
         ),
       ),
     );
@@ -57,5 +61,6 @@ class _RibbonPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RibbonPainter old) => old.color != color || old.progress != progress;
+  bool shouldRepaint(_RibbonPainter old) =>
+      old.color != color || old.progress != progress;
 }
