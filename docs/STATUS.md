@@ -28,6 +28,8 @@ Total: **240 Node tests and 22 Flutter tests**, all green locally with the same 
 - **Fares follow the Nairobi clock.** A quote made during Nairobi night hours carries a `NIGHT` line of exactly the rule's percentage of the ride; the test reads the active rule and the clock instead of assuming daytime.
 - The status page lists **exactly the routes the build serves** (read from the controllers), and in production it publishes none of them and never the development code.
 - `services/core/.env` is loaded for local runs and **never overrides the real environment** — checked in a real child process, not Jest's sandbox.
+- **Real-time clients are refused at the handshake.** Without a valid access token, or with a forged one, a socket never connects; the default namespace is refused too. Nest's `handleConnection` alone would not have held back a client's messages.
+- `npm run dev` compiles and restarts. It used to run through tsx, which cannot boot the service at all (no decorator metadata for injection) — that had never been run until now.
 
 ### What the Flutter tests and a rendered check prove
 

@@ -7,6 +7,8 @@
 - Flutter **3.50.4** (the version CI pins) is only needed to work on `packages/ui_kit`, `apps/passenger`, `apps/driver`.
 - Material comes from the `material_ui` package, not the SDK. Import `package:material_ui/material_ui.dart`; never `package:flutter/material.dart` — it is deprecated since Flutter 3.47 and, in this Flutter, is a *separate copy* of the library whose types do not mix with `material_ui`'s. CI runs the analyzer with `--fatal-infos`, so a deprecated import fails the build.
 
+- Do not run the service through `tsx`: esbuild emits no decorator metadata, so Nest's dependency injection hands every constructor `undefined`. `npm run dev` compiles with `tsc --watch` and restarts `node --watch dist/main.js`; only plain scripts (seed, migrate, the dev-db tool) use tsx.
+
 ## Install and verify
 
 ```bash
@@ -49,7 +51,7 @@ npm run seed --workspace @njia/core                   # fare rule v1, zones, sta
 export DATABASE_URL=postgres://user:pass@localhost:5432/njia
 export JWT_SECRET=$(openssl rand -hex 32)
 export PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 16)
-npm run dev --workspace @njia/core                    # tsx watch; MIGRATE_ON_START applies migrations
+npm run dev --workspace @njia/core                    # tsc in watch mode, restarts on each compile; MIGRATE_ON_START applies migrations
 npm run seed --workspace @njia/core
 
 # Option C: no Docker at all — the embedded PostgreSQL the tests use
@@ -89,7 +91,7 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
 | Admin | `POST /admin/drivers/:id/verify` |
 | Webhooks | `POST /webhooks/payments/:provider` (signed) |
-| Real-time | Socket.IO namespace `/rt`, auth `{ token }`, then `trip:subscribe { tripId }` → `trip:event` |
+| Real-time | Socket.IO namespace `/rt`, auth `{ token }` — without a valid access token the socket is **refused at the handshake** and never connects; the default namespace is refused too. Then `trip:subscribe { tripId }` → `trip:event` |
 
 Errors always look like `{ status, error: { code, message, details? } }`.
 
