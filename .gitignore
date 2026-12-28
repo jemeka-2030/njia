@@ -40,6 +40,8 @@ apps/*/ios/Flutter/Generated.xcconfig
 apps/*/ios/Flutter/flutter_export_environment.sh
 **/.flutter-plugins
 **/.flutter-plugins-dependencies
+# Library packages must not pin their consumers; the apps' lock files are committed.
+packages/*/pubspec.lock
 
 # --- editors ---
 .idea/
