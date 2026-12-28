@@ -23,7 +23,7 @@ Supporting packages: `packages/domain` (pure business rules), `packages/design-t
 
 ## Status
 
-See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **233 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **240 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
 
 ## Quick start
 
@@ -31,9 +31,13 @@ See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the 
 npm ci
 npm run build && npm test        # tokens · domain · core
 npm run test:flutter            # ui_kit · passenger · driver (needs Flutter 3.50.4)
-cp services/core/.env.example services/core/.env
+cp services/core/.env.example services/core/.env       # set DATABASE_URL, JWT_SECRET, PAYMENT_WEBHOOK_SECRET
 docker compose -f infra/docker-compose.yml up --build   # Postgres + API on :4000
 npm run seed --workspace @njia/core
+
+# or, with no Docker: the embedded PostgreSQL the tests use
+#   DATABASE_URL=postgres://njia:njia@127.0.0.1:5432/njia in services/core/.env, then
+#   npm run db:start && npm run seed && npm run dev --workspace @njia/core
 ```
 
 How to run, the API and operational rules: `docs/runbook.md`. Architecture decisions: `docs/adr/`.

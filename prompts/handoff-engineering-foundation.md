@@ -1,7 +1,7 @@
 <!-- Hand-off block | paste after the phase prompt, in place of the previous phase's hand-off -->
 # Hand-off: engineering foundation as built
 
-> Copy-paste prompt. Paste `prompts/00-global-context.md` first, then the phase prompt, then this block, in a fresh session. Written 2026-12-29 against commit `b1586c9`. Facts, not intentions — verify against `docs/STATUS.md` and `docs/runbook.md` before relying on anything marked NOT built.
+> Copy-paste prompt. Paste `prompts/00-global-context.md` first, then the phase prompt, then this block, in a fresh session. Written 2026-12-29; first against commit `b1586c9`, extended after the server ran. Facts, not intentions — verify against `docs/STATUS.md` and `docs/runbook.md` before relying on anything marked NOT built.
 
 ```text
 HAND-OFF — engineering foundation as of 2026-12-29
@@ -27,7 +27,10 @@ STACK AS BUILT — where it differs from the Phase 3 prompt:
 - Colour comes from the mood, never from a raw token: NjiaMood (sahabu 05–08, mochana 08–17, jioni 17–20, usiku 20–05) → paletteFor(mood) and waylineTheme(mood). Derive text styles from the theme (Theme.of(context).textTheme); a bare TextStyle(fontSize: …) at a widget site drops the typeface.
 - In widget tests: pin the mood with NjiaPassengerApp(hour: 22); add a 360 dp / 2× text-size test; to read pixels use tester.binding.runAsync(() => boundary.toImage()) after pumpAndSettle().
 
-VERIFIED: 233 Node tests (tokens 42, domain 151, core 41 against an embedded PostgreSQL 18) and 22 Flutter tests (ui_kit 15, passenger 4, driver 3), green locally and in CI. Every mood of both app shells was rendered and inspected.
+- Local runs: services/core/.env is loaded automatically and never overrides the real environment. Without Docker, `npm run db:start` boots the embedded PostgreSQL (data kept in services/core/.pgdata/dev; `db:stop`, `db:status`), then `npm run seed`. The preview environment of a sandbox must be able to reach the API on port 3000: set PORT.
+- `GET /` is a self-contained status page styled by the generated Wayline tokens: live/ready probes, and outside production the exact route table read from the controllers (HealthController + DiscoveryModule) plus the development OTP code. Production publishes none of it.
+
+VERIFIED: 240 Node tests (tokens 42, domain 151, core 47 against an embedded PostgreSQL 18) and 22 Flutter tests (ui_kit 15, passenger 4, driver 3), green locally and in CI. Every mood of both app shells was rendered and inspected. The core was run as a server in the sandbox and exercised over HTTP: sign-in with the development code, and a real itemised quote (with its NIGHT line, because it was night in Nairobi).
 
 NOT BUILT (open items from the Phase 3 prompt): packages/contracts (OpenAPI 3.1) and a swagger/docs endpoint; Redis presence; PostGIS/H3 columns and the full Nairobi seed (zones and stages currently carry illustrative coordinates — replace before use); real map, payment (Daraja) and SMS adapters (mocks behind interfaces); device binding; OpenTelemetry, Sentry, metrics; rate limiting; CD/staging; backup and restore scripts; an audit-log table. The Docker files exist but were never built (no Docker in the authoring sandbox). Flutter apps have no platform folders yet (run flutter create . inside each) and bundle no fonts.
 

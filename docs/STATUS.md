@@ -6,13 +6,13 @@ _Honest inventory: what exists, what is verified, what is not. Updated 2026-12-2
 
 | Component | What it does | Verified by |
 |---|---|---|
-| `packages/design-tokens` | Wayline colour/type/space/motion tokens; four time-of-day moods; CSS + Dart generators | 42 tests: WCAG AA contrast for every mood, motion ≤ 250 ms, touch-target minimums, generator output equals the committed Dart — in the package **and** as shipped in the Flutter kit |
+| `packages/design-tokens` | Wayline colour/type/space/motion tokens; four time-of-day moods; CSS + Dart generators; also styles the core's status page | 42 tests: WCAG AA contrast for every mood, motion ≤ 250 ms, touch-target minimums, generator output equals the committed Dart — in the package **and** as shipped in the Flutter kit |
 | `packages/domain` | Pure business rules: money, itemised fares, fingerprinted quotes, fare-change explanation, trip state machine, pickup PIN, eligibility, fair-queue ranking, offer chain, rest guard, double-entry ledger | 151 tests |
-| `services/core` | NestJS 12 ESM API over PostgreSQL: OTP auth, rotating refresh tokens, drivers, GPS ingest, pricing, trips, dispatch, payments, ledger, real-time, outbox | 41 tests against a real embedded **PostgreSQL 18.7** |
+| `services/core` | NestJS 12 ESM API over PostgreSQL: OTP auth, rotating refresh tokens, drivers, GPS ingest, pricing, trips, dispatch, payments, ledger, real-time, outbox, a status page at `/` | 47 tests against a real embedded **PostgreSQL 18.7** |
 | `packages/ui_kit` (Flutter 3.50.4) | Wayline themes built from generated tokens: one palette per mood, `Ribbon`, `formatKes` | 15 tests: every mood meets WCAG AA on its surfaces in Dart too; each colour role is wired to its token; the ribbon announces its progress to screen readers and refuses a progress outside 0–1 |
 | `apps/passenger`, `apps/driver` | Minimal themed screens ("Wapi?", take-home dashboard) | 4 + 3 tests: colours follow the mood of the hour, and the layout survives a 360 dp phone at double text size |
 
-Total: **233 Node tests and 22 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI.
+Total: **240 Node tests and 22 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI.
 
 ### What the core tests prove (not just exercise)
 
@@ -25,6 +25,9 @@ Total: **233 Node tests and 22 Flutter tests**, all green locally with the same 
 - The **rest guard** blocks a driver who has done eight hours until four hours have passed, and takes them offline when they hit the limit while idle.
 - GPS "teleport" jumps and stale points are rejected.
 - Configuration fails fast; the fixed dev OTP code is never honoured in production.
+- **Fares follow the Nairobi clock.** A quote made during Nairobi night hours carries a `NIGHT` line of exactly the rule's percentage of the ride; the test reads the active rule and the clock instead of assuming daytime.
+- The status page lists **exactly the routes the build serves** (read from the controllers), and in production it publishes none of them and never the development code.
+- `services/core/.env` is loaded for local runs and **never overrides the real environment** — checked in a real child process, not Jest's sandbox.
 
 ### What the Flutter tests and a rendered check prove
 
@@ -38,6 +41,7 @@ Total: **233 Node tests and 22 Flutter tests**, all green locally with the same 
 |---|---|---|
 | `infra/Dockerfile.core`, `infra/docker-compose.yml` | Conventional multi-stage build and Postgres+PostGIS compose | Manual: `docker compose -f infra/docker-compose.yml up --build` (no Docker in the authoring sandbox) |
 | `apps/passenger`, `apps/driver` on a device | No platform folders yet — run `flutter create .` inside each app to add them | Build and run on an Android device/emulator |
+| Local database without Docker (`npm run db:start`, embedded PostgreSQL) | Start → stop → start keeps its data on disk and the running API reconnects | Only exercised on this Linux sandbox; not on macOS or Windows |
 
 ## Not built yet
 

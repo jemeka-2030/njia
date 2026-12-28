@@ -13,9 +13,11 @@
 npm ci
 npm run build        # domain → design-tokens → core
 npm run typecheck
-npm test             # tokens (42) · domain (151) · core (41, real Postgres)
+npm test             # tokens (42) · domain (151) · core (47, real Postgres)
 npm run test:flutter # ui_kit (15) · passenger (4) · driver (3): format check, analyze, tests
 ```
+
+`GET /` is a status page: live and ready probes, and — outside production — every route the build serves, read from the controllers, plus the development sign-in code when one is configured.
 
 ## Flutter packages
 
@@ -49,7 +51,15 @@ export JWT_SECRET=$(openssl rand -hex 32)
 export PAYMENT_WEBHOOK_SECRET=$(openssl rand -hex 16)
 npm run dev --workspace @njia/core                    # tsx watch; MIGRATE_ON_START applies migrations
 npm run seed --workspace @njia/core
+
+# Option C: no Docker at all — the embedded PostgreSQL the tests use
+cp services/core/.env.example services/core/.env   # then set DATABASE_URL=postgres://njia:njia@127.0.0.1:5432/njia
+npm run db:start                                   # detached server, data kept in services/core/.pgdata/dev
+npm run seed
+npm run db:status / npm run db:stop                # the API keeps working across db:stop; it reconnects on db:start
 ```
+
+`services/core/.env` is read automatically by the server and the scripts when it exists, and a value already set in the real environment always wins — which is how containers configure the service. Option C is for development only: fsync is off, so never use it for data you cannot afford to lose.
 
 Health: `GET /healthz` (live) and `GET /readyz` (database + migrations).
 
