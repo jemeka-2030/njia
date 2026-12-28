@@ -17,7 +17,16 @@ describe('the journey — book → offer → accept → pickup → PIN → compl
   afterAll(() => closeApp(t));
 
   /** Every scenario leaves the passenger and driver free for the next one. */
+  /** Sockets opened by a test. They are closed after it whether it passed or
+   *  failed, so a failing assertion can never leave Jest waiting on a handle. */
+  const sockets: Socket<any, any>[] = [];
+  const track = (s: Socket<any, any>): Socket<any, any> => {
+    sockets.push(s);
+    return s;
+  };
+
   afterEach(async () => {
+    for (const s of sockets.splice(0)) s.close();
     const active = await t.db.query<{ id: string; passenger_id: string; driver_id: string | null; status: string }>("select id, passenger_id, driver_id, status from trips where status not in ('COMPLETED', 'CANCELLED_BY_PASSENGER', 'CANCELLED_BY_DRIVER')");
     for (const row of active.rows) {
       const who = row.passenger_id === pax.userId ? pax : (await signup(t, 'passenger', nextPhone()));
@@ -201,7 +210,7 @@ describe('the journey — book → offer → accept → pickup → PIN → compl
     const q = await getQuote(t, pax);
     const booked = await t.http().post('/v1/trips').set(bearer(pax)).send({ quoteId: q.id, paymentMethod: 'cash' }).expect(201);
     const tripId = booked.body.trip.id as string;
-    const socket: Socket<any, any> = io(`${t.url}/rt`, { auth: { token: pax.accessToken }, transports: ['websocket'], forceNew: true });
+    const socket: Socket<any, any> = track(io(`${t.url}/rt`, { auth: { token: pax.accessToken }, transports: ['websocket'], forceNew: true }));
     const received: Array<{ type: string; seq: number }> = [];
     socket.on('trip:event', (e: { type: string; seq: number }) => received.push(e));
     await new Promise<void>((resolve, reject) => {
@@ -212,19 +221,23 @@ describe('the journey — book → offer → accept → pickup → PIN → compl
     expect(ack.ok).toBe(true);
     // A stranger may not join.
     const stranger = await signup(t, 'passenger');
-    const other: Socket<any, any> = io(`${t.url}/rt`, { auth: { token: stranger.accessToken }, transports: ['websocket'], forceNew: true });
+    const other: Socket<any, any> = track(io(`${t.url}/rt`, { auth: { token: stranger.accessToken }, transports: ['websocket'], forceNew: true }));
     await new Promise<void>((resolve) => other.once('connect', resolve));
     const denied = await new Promise<{ ok: boolean; code: string }>((resolve) => other.emit('trip:subscribe', { tripId }, (a: { ok: boolean; code: string }) => resolve(a)));
     expect(denied).toEqual({ ok: false, code: 'FORBIDDEN' });
     other.disconnect();
-    // No token → refused at the handshake.
-    const anon = io(`${t.url}/rt`, { transports: ['websocket'], forceNew: true, autoConnect: false });
-    const anonError = await new Promise<string>((resolve) => {
-      anon.on('njia:error', (e: { code: string }) => resolve(e.code));
-      anon.connect();
-    });
-    expect(anonError).toBe('UNAUTHENTICATED');
-    anon.disconnect();
+    // No token, a forged token, or no namespace at all: refused before connecting,
+    // so none of them can ever reach a handler.
+    const refused = (url: string, auth?: { token: string }) =>
+      new Promise<{ connected: boolean; outcome: string }>((resolve) => {
+        const s = track(io(url, { auth, transports: ['websocket'], forceNew: true, autoConnect: false }));
+        s.on('connect_error', (e: Error & { data?: { code: string } }) => resolve({ connected: false, outcome: e.data?.code ?? e.message }));
+        s.once('connect', () => resolve({ connected: true, outcome: '' }));
+        s.connect();
+      });
+    expect(await refused(`${t.url}/rt`)).toEqual({ connected: false, outcome: 'UNAUTHENTICATED' });
+    expect(await refused(`${t.url}/rt`, { token: 'not.a.jwt' })).toEqual({ connected: false, outcome: 'UNAUTHENTICATED' });
+    expect(await refused(t.url)).toEqual({ connected: false, outcome: 'UNKNOWN_NAMESPACE' });
 
     await t.dispatch.tick();
     await t.http().post(`/v1/offers/${(await t.http().get('/v1/driver/offer').set(bearer(driver)).expect(200)).body.offer.offerId}/accept`).set(bearer(driver)).expect(200);

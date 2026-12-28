@@ -1,7 +1,7 @@
 import { Inject, OnModuleInit } from '@nestjs/common';
-import { ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
+import { OnGatewayInit, ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayDisconnect, SubscribeMessage, WebSocketGateway, WebSocketServer } from '@nestjs/websockets';
 import { TripEvent } from '@njia/domain';
-import { Server, Socket } from 'socket.io';
+import { Namespace, Server, Socket } from 'socket.io';
 import { verifyJwt } from '../common/jwt.js';
 import { AuthUser, Role } from '../common/auth.decorators.js';
 import { ConfigService } from '../config/env.js';
@@ -13,11 +13,13 @@ import { OutboxService } from '../outbox/outbox.service.js';
 const room = (tripId: string) => `trip:${tripId}`;
 
 /**
- * Real-time trip events. Clients authenticate with a token in the handshake
- * and may only join rooms for trips they are party to (or staff).
+ * Real-time trip events. Clients authenticate with a token in the handshake:
+ * a client without a valid access token never connects at all, so none of its
+ * messages can reach a handler. They may only join rooms for trips they are
+ * party to (or staff).
  */
 @WebSocketGateway({ namespace: 'rt', cors: { origin: '*' } })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit {
+export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, OnModuleInit {
   @WebSocketServer()
   server!: Server;
 
@@ -27,15 +29,40 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     private readonly outbox: OutboxService,
   ) {}
 
-  handleConnection(client: Socket): void {
+  /**
+   * Nest hands a gateway its namespace, not the Socket.IO server that owns it.
+   * Connection-level middleware runs before any of a client's messages can be
+   * handled — `handleConnection` alone would not hold them back.
+   */
+  afterInit(server: Server): void {
+    const namespace = server as unknown as Namespace;
+    namespace.use((client, next) => {
+      const user = this.userOf(client);
+      if (!user) {
+        const err = new Error('Sign in to continue.') as Error & { data?: { code: string } };
+        err.data = { code: 'UNAUTHENTICATED' };
+        next(err);
+        return;
+      }
+      client.data.user = user;
+      next();
+    });
+    // The default namespace has no handlers; refuse it rather than hold sockets open.
+    namespace.server.sockets.use((_client, next) => next(new Error('UNKNOWN_NAMESPACE')));
+  }
+
+  /** The signed-in user behind a handshake's token, or null. */
+  private userOf(client: Socket): AuthUser | null {
     const token = client.handshake.auth?.token;
     const claims = typeof token === 'string' ? verifyJwt(token, this.config.get('JWT_SECRET')) : null;
-    if (!claims || claims.typ !== 'access') {
-      client.emit('njia:error', { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' });
-      client.disconnect(true);
-      return;
-    }
-    client.data.user = { userId: claims.sub, role: claims.role as Role, deviceId: claims.device_id } satisfies AuthUser;
+    if (!claims || claims.typ !== 'access') return null;
+    return { userId: claims.sub, role: claims.role as Role, deviceId: claims.device_id };
+  }
+
+  handleConnection(client: Socket): void {
+    // The handshake middleware already refused everyone else; this is the
+    // second lock, should a gateway ever be added without it.
+    if (!client.data.user) client.disconnect(true);
   }
 
   handleDisconnect(_client: Socket): void {
