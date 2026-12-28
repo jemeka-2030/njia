@@ -1,0 +1,47 @@
+# --- dependencies & build output ---
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.next/
+.turbo/
+.dart_tool/
+.packages
+
+# --- secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+.credential
+gh-token*
+
+# --- local data & caches ---
+.pgdata/
+.data/
+postgres-data/
+tmp/
+.DS_Store
+*.log
+npm-debug.log*
+
+# --- flutter / dart (generated) #
+apps/*/.flutter-plugins-dependencies
+apps/*/android/local.properties
+apps/*/ios/Pods/
+apps/*/ios/.symlinks/
+apps/*/ios/Flutter/Generated.xcconfig
+apps/*/ios/Flutter/flutter_export_environment.sh
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+
+# --- editors ---
+.idea/
+.vscode/*
+!.vscode/settings.json.example
