@@ -1,4 +1,4 @@
-import { DEFAULT_WEIGHTS, Candidate, RankedCandidate, rankCandidates, validateWeights } from './ranking';
+import { DEFAULT_WEIGHTS, Candidate, RankedCandidate, rankCandidates, validateWeights } from './ranking.js';
 
 const c = (over: Partial<Candidate>): Candidate => ({ driverId: 'd', pickupEtaSeconds: 300, idleSeconds: 120, acceptanceRate01: 0.9, quality01: 0.8, distanceMeters: 2000, ...over });
 

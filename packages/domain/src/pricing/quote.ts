@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { Currency } from '../money/money';
-import { FareRule, TripClass, isFareRuleActive } from './fare-rules';
-import { FareBreakdown, computeFare } from './calculator';
+import { Currency } from '../money/money.js';
+import { FareRule, TripClass, isFareRuleActive } from './fare-rules.js';
+import { FareBreakdown, computeFare } from './calculator.js';
 
 export interface Place {
   lat: number;

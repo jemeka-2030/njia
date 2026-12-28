@@ -1,7 +1,7 @@
-import { mulBps } from '../money/money';
-import { FareRule } from './fare-rules';
-import { FareInput, computeFare } from './calculator';
-import { Quote } from './quote';
+import { mulBps } from '../money/money.js';
+import { FareRule } from './fare-rules.js';
+import { FareInput, computeFare } from './calculator.js';
+import { Quote } from './quote.js';
 
 export interface FareChangeLine {
   code: string;

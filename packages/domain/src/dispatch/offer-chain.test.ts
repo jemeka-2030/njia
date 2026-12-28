@@ -1,4 +1,4 @@
-import { OfferRoundError, attemptsMade, currentOffer, offerIdFor, openRound, settle, expireIfStale } from './offer-chain';
+import { OfferRoundError, attemptsMade, currentOffer, offerIdFor, openRound, settle, expireIfStale } from './offer-chain.js';
 
 const IDS = ['a', 'b', 'c'];
 const TTL = 12_000;

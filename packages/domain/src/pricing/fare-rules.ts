@@ -1,4 +1,4 @@
-import { Currency } from '../money/money';
+import { Currency } from '../money/money.js';
 
 /** Ride classes — Njia's own names. Tatu = 3 seats, Jamaa = family/XL, Bora = premium. */
 export const TRIP_CLASSES = ['tatu', 'jamaa', 'bora'] as const;

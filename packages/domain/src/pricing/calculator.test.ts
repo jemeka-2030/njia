@@ -1,7 +1,7 @@
-import { FareLineCode, computeFare, localHour, sumLines } from './calculator';
-import { sampleRule } from '../testing/fixtures';
-import { FareRule, isFareRuleActive, validateFareRule } from './fare-rules';
-import { FareRuleError } from './fare-rules';
+import { FareLineCode, computeFare, localHour, sumLines } from './calculator.js';
+import { sampleRule } from '../testing/fixtures.js';
+import { FareRule, isFareRuleActive, validateFareRule } from './fare-rules.js';
+import { FareRuleError } from './fare-rules.js';
 
 const DAY = '2026-12-01T14:00:00+03:00';
 const input = (over: Partial<Parameters<typeof computeFare>[2]> = {}) => ({ distanceMeters: 10000, durationSeconds: 1200, startedAt: DAY, ...over });

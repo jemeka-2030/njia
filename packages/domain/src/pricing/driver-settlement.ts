@@ -1,4 +1,4 @@
-import { Currency, mulBps } from '../money/money';
+import { Currency, mulBps } from '../money/money.js';
 
 /**
  * Platform terms are contractual (Kenya's 18 % cap is currently unenforceable

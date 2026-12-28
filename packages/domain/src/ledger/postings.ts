@@ -1,7 +1,7 @@
-import { Currency } from '../money/money';
-import { EntryDraft } from './journal';
-import { Balance, Ledger } from './ledger';
-import { PROVIDER_CLEARING, PLATFORM_REVENUE, driverCashReceivable, driverPayable } from './accounts';
+import { Currency } from '../money/money.js';
+import { EntryDraft } from './journal.js';
+import { Balance, Ledger } from './ledger.js';
+import { PROVIDER_CLEARING, PLATFORM_REVENUE, driverCashReceivable, driverPayable } from './accounts.js';
 
 export type TripPaymentMethod = 'cash' | 'mpesa';
 

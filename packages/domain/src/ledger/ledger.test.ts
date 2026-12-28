@@ -1,7 +1,7 @@
-import { EntryDraft, JournalEntry, LedgerError, validateEntry } from './journal';
-import { Balance, InMemoryLedger, reversedLines } from './ledger';
-import { PLATFORM_REVENUE, PROVIDER_CLEARING, driverCashReceivable, driverPayable, parseAccount } from './accounts';
-import { cashSettlementEntry, driverPosition, payoutEntry, refundEntry, tripCompletionEntry } from './postings';
+import { EntryDraft, JournalEntry, LedgerError, validateEntry } from './journal.js';
+import { Balance, InMemoryLedger, reversedLines } from './ledger.js';
+import { PLATFORM_REVENUE, PROVIDER_CLEARING, driverCashReceivable, driverPayable, parseAccount } from './accounts.js';
+import { cashSettlementEntry, driverPosition, payoutEntry, refundEntry, tripCompletionEntry } from './postings.js';
 
 const AT = '2026-12-28T10:00:00.000Z';
 const draft = (over: Partial<EntryDraft> = {}): EntryDraft => ({

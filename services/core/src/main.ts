@@ -1,0 +1,23 @@
+import { Logger } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { AppModule } from './app.module.js';
+import { ConfigService } from './config/env.js';
+import { configureApp } from './bootstrap.js';
+import { DB } from './db/db.module.js';
+import type { Db } from './db/db.js';
+import { migrate } from './db/migrate.js';
+
+async function bootstrap(): Promise<void> {
+  const level = (process.env.LOG_LEVEL ?? 'log') as 'log' | 'error' | 'warn' | 'debug' | 'verbose' | 'fatal';
+  const app = await NestFactory.create(AppModule, { logger: [level] });
+  const config = app.get(ConfigService);
+  if (config.get('MIGRATE_ON_START') === 'true') {
+    const applied = await migrate(app.get<Db>(DB));
+    new Logger('bootstrap').log(`migrations applied: ${applied.length ? applied.map((m) => m.name).join(', ') : 'none (already up to date)'}`);
+  }
+  configureApp(app, config);
+  await app.listen(config.get('PORT'), '0.0.0.0');
+  new Logger('bootstrap').log(`Njia core listening on :${config.get('PORT')} (${config.get('NODE_ENV')})`);
+}
+
+void bootstrap();

@@ -1,4 +1,4 @@
-import { Currency } from '../money/money';
+import { Currency } from '../money/money.js';
 
 /** Exactly one side of a line is non-zero. Amounts are integer minor units. */
 export interface JournalLine {

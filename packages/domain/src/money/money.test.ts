@@ -1,4 +1,4 @@
-import { assertMinor, assertNonNegativeMinor, formatMoney, mulBps, roundHalfUp, splitMoney, MoneyError } from './money';
+import { assertMinor, assertNonNegativeMinor, formatMoney, mulBps, roundHalfUp, splitMoney, MoneyError } from './money.js';
 
 describe('money', () => {
   it('rounds half away from zero', () => {

@@ -1,0 +1,403 @@
+import { createHmac } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  Actor,
+  FareBreakdown,
+  Quote,
+  Settlement,
+  Trip,
+  TripCommand,
+  TripEvent,
+  TripStatus,
+  applyCommand,
+  computeFare,
+  createTrip,
+  explainFareChange,
+  settleTrip,
+  tripCompletionEntry,
+  validateQuote,
+} from '@njia/domain';
+import { z } from 'zod';
+import { ConfigService } from '../config/env.js';
+import { AuthUser, Role } from '../common/auth.decorators.js';
+import { AppError, conflict, forbidden, notFound } from '../common/errors.js';
+import { newId } from '../common/ids.js';
+import { DB } from '../db/db.js';
+import type { Db, QueryFn, Tx } from '../db/db.js';
+
+import { activeFareRule } from '../pricing/pricing.service.js';
+import { postEntry } from '../ledger/sql-ledger.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+
+export const SYSTEM: Actor = { role: 'system', userId: 'dispatch' };
+export const STAFF_ROLES: ReadonlyArray<Role> = ['support', 'safety', 'admin', 'finance'];
+export const isStaff = (user: AuthUser) => STAFF_ROLES.includes(user.role);
+
+export const actorOf = (user: AuthUser): Actor => ({ role: user.role === 'driver' || user.role === 'admin' ? user.role : 'passenger', userId: user.userId });
+
+export const BookTripSchema = z.object({ quoteId: z.string().regex(/^quote_[a-z0-9]{6,24}$/), paymentMethod: z.enum(['cash', 'mpesa']) });
+export type BookTripBody = z.infer<typeof BookTripSchema>;
+export const CompleteTripSchema = z.object({
+  distanceMeters: z.number().int().min(0).max(600_000),
+  durationSeconds: z.number().int().min(0).max(86_400),
+  waitingMinutes: z.number().int().min(0).max(180).default(0),
+});
+export type CompleteTripBody = z.infer<typeof CompleteTripSchema>;
+
+export interface TripRow {
+  id: string;
+  passenger_id: string;
+  driver_id: string | null;
+  offered_driver_id: string | null;
+  offer_id: string | null;
+  status: TripStatus;
+  trip_class: Trip['tripClass'];
+  pickup: Trip['pickup'];
+  destination: Trip['destination'];
+  stops: Trip['stops'];
+  quote_id: string;
+  quoted_minor: number;
+  payment_method: Trip['paymentMethod'];
+  payment_state: Trip['paymentState'];
+  pin_hash: string | null;
+  pin_attempts: number;
+  cancel_reason: string | null;
+  reassignments: number;
+  final_breakdown: FareBreakdown | null;
+  settlement: Settlement | null;
+  created_at: Date;
+  updated_at: Date;
+  started_at: Date | null;
+  completed_at: Date | null;
+}
+
+export const toTrip = (r: TripRow): Trip => ({
+  id: r.id,
+  passengerId: r.passenger_id,
+  driverId: r.driver_id,
+  offeredDriverId: r.offered_driver_id,
+  offerId: r.offer_id,
+  status: r.status,
+  tripClass: r.trip_class,
+  pickup: r.pickup,
+  destination: r.destination,
+  stops: r.stops ?? [],
+  quoteId: r.quote_id,
+  quotedMinor: r.quoted_minor,
+  paymentMethod: r.payment_method,
+  paymentState: r.payment_state,
+  pinHash: r.pin_hash,
+  pinAttempts: r.pin_attempts,
+  cancelReason: r.cancel_reason,
+  reassignments: r.reassignments,
+  finalBreakdown: r.final_breakdown,
+  settlement: r.settlement,
+  createdAt: new Date(r.created_at).toISOString(),
+  updatedAt: new Date(r.updated_at).toISOString(),
+  startedAt: r.started_at ? new Date(r.started_at).toISOString() : null,
+  completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
+});
+
+/** Domain rejection → API error; the code stays visible to the apps. */
+const mapTransitionError = (e: Error & { code?: string }): AppError => {
+  const code = e.code ?? 'ILLEGAL_TRANSITION';
+  if (code === 'PIN_INVALID') return new AppError(422, code, e.message);
+  if (code === 'PIN_LOCKED') return new AppError(423, code, e.message);
+  if (code === 'FORBIDDEN_ACTOR' || code === 'NOT_OFFERED_DRIVER' || code === 'NOT_ASSIGNED_DRIVER') return forbidden(code, e.message);
+  return conflict(code, e.message);
+};
+
+/** Postgres unique violations become honest 409s instead of 500s. */
+export function mapPgError(e: unknown): unknown {
+  const err = e as { code?: string; constraint?: string };
+  if (err?.code === '23505') {
+    if (err.constraint === 'trips_one_active_per_passenger') return conflict('ACTIVE_TRIP_EXISTS', 'You already have an active trip. Finish or cancel it first.');
+    if (err.constraint === 'trips_one_active_per_driver') return conflict('DRIVER_BUSY', 'You already have an active trip.');
+    return conflict('DUPLICATE', 'This already exists.');
+  }
+  return e;
+}
+
+export type TripResultWithEvents = { trip: Trip; events: TripEvent[] };
+
+@Injectable()
+export class TripsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly outbox: OutboxService,
+    private readonly config: ConfigService,
+  ) {}
+
+  /** The pickup PIN is derived from the server secret and the trip id — never stored in clear. */
+  pinFor(tripId: string): string {
+    const digest = createHmac('sha256', `${this.config.get('JWT_SECRET')}:njia-pin`).update(tripId).digest();
+    return String(digest.readUInt32BE(0) % 10_000).padStart(4, '0');
+  }
+
+  async book(passenger: AuthUser, body: BookTripBody): Promise<Trip> {
+    try {
+      return await this.db.tx(async (q) => {
+        const quote = await this.quoteIn(q, body.quoteId);
+        if (quote.passengerId !== passenger.userId) throw notFound('Quote');
+        const rule = await activeFareRule(q);
+        const check = validateQuote(quote, rule, { tripClass: quote.tripClass, origin: quote.origin, destination: quote.destination, stops: quote.stops }, new Date());
+        if (!check.ok) {
+          const messages: Record<string, string> = {
+            QUOTE_EXPIRED: 'Your quote expired. Get a new one.',
+            QUOTE_OUTDATED: 'Fares changed since your quote. Get a new one.',
+            QUOTE_TAMPERED: 'This quote is not valid. Get a new one.',
+            QUOTE_MISMATCH: 'This quote does not match your trip.',
+          };
+          throw conflict(check.reason, messages[check.reason], { newQuoteNeeded: true });
+        }
+        const trip = createTrip({
+          id: newId('trip'),
+          passengerId: passenger.userId,
+          quote,
+          pickup: quote.origin,
+          destination: quote.destination,
+          stops: quote.stops,
+          paymentMethod: body.paymentMethod,
+          now: new Date(),
+        });
+        await q(
+          `insert into trips (id, passenger_id, status, trip_class, pickup, destination, stops, quote_id, quoted_minor, payment_method, created_at, updated_at)
+           values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8,$9,$10,$11,$11)`,
+          [trip.id, trip.passengerId, trip.status, trip.tripClass, JSON.stringify(trip.pickup), JSON.stringify(trip.destination), JSON.stringify(trip.stops), trip.quoteId, trip.quotedMinor, trip.paymentMethod, trip.createdAt],
+        );
+        const r = await this.apply(q, trip.id, () => ({ command: { type: 'START_SEARCH' }, actor: SYSTEM }));
+        return r.trip;
+      });
+    } catch (e) {
+      throw mapPgError(e);
+    }
+  }
+
+  async getRow(q: QueryFn, tripId: string, lock = false): Promise<TripRow | null> {
+    const res = await q<TripRow>(`select * from trips where id = $1${lock ? ' for update' : ''}`, [tripId]);
+    return res.rows[0] ?? null;
+  }
+
+  async get(tripId: string): Promise<Trip | null> {
+    const row = await this.getRow(this.db.query, tripId);
+    return row ? toTrip(row) : null;
+  }
+
+  /** A participant of the trip, or staff, may view it. */
+  async getFor(user: AuthUser, tripId: string): Promise<Trip> {
+    const trip = await this.get(tripId);
+    if (!trip) throw notFound('Trip');
+    if (!isStaff(user) && user.userId !== trip.passengerId && user.userId !== trip.driverId && user.userId !== trip.offeredDriverId) {
+      throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+    }
+    return trip;
+  }
+
+  /** Loads, applies, persists and emits — inside the caller's transaction, with the row locked. */
+  async apply(q: Tx, tripId: string, make: (trip: Trip) => { command: TripCommand; actor: Actor }): Promise<TripResultWithEvents> {
+    const row = await this.getRow(q, tripId, true);
+    if (!row) throw notFound('Trip');
+    const trip = toTrip(row);
+    let applied: { trip: Trip; events: TripEvent[] };
+    try {
+      const { command, actor } = make(trip);
+      const result = applyCommand(trip, command, actor, new Date());
+      applied = { trip: result.trip, events: result.events };
+    } catch (e) {
+      const err = e as Error & { partial?: { trip: Trip; events: TripEvent[] } };
+      if (err.partial) {
+        await this.persist(q, err.partial.trip);
+        await this.persistEvents(q, err.partial.trip.id, err.partial.events);
+      }
+      if (err.partial || (e as { name?: string }).name === 'TripTransitionError') throw mapTransitionError(e as Error & { code?: string });
+      throw e;
+    }
+    await this.persist(q, applied.trip);
+    await this.persistEvents(q, applied.trip.id, applied.events);
+    await this.syncDriver(q, applied.trip, trip);
+    return applied;
+  }
+
+  async persist(q: QueryFn, t: Trip): Promise<void> {
+    await q(
+      `update trips set driver_id=$2, offered_driver_id=$3, offer_id=$4, status=$5, payment_state=$6, pin_hash=$7, pin_attempts=$8, cancel_reason=$9, reassignments=$10,
+         final_breakdown=$11::jsonb, settlement=$12::jsonb, started_at=$13, completed_at=$14, updated_at=$15 where id=$1`,
+      [t.id, t.driverId, t.offeredDriverId, t.offerId, t.status, t.paymentState, t.pinHash, t.pinAttempts, t.cancelReason, t.reassignments, t.finalBreakdown ? JSON.stringify(t.finalBreakdown) : null, t.settlement ? JSON.stringify(t.settlement) : null, t.startedAt, t.completedAt, t.updatedAt],
+    );
+  }
+
+  async persistEvents(q: QueryFn, tripId: string, events: TripEvent[]): Promise<void> {
+    if (!events.length) return;
+    const seqRes = await q<{ next: string }>('select coalesce(max(seq), 0) + 1::text as next from trip_events where trip_id = $1', [tripId]);
+    let seq = Number(seqRes.rows[0].next);
+    for (const e of events) {
+      await q('insert into trip_events (trip_id, seq, type, status, actor, at, data) values ($1,$2,$3,$4,$5::jsonb,$6,$7::jsonb)', [tripId, seq, e.type, e.status, JSON.stringify(e.actor), e.at, JSON.stringify(e.data)]);
+      await this.outbox.enqueue(q, 'trip.event', { ...e, seq });
+      seq += 1;
+    }
+  }
+
+  /** Keeps the driver's active_trip_id in step with the trip's lifecycle. */
+  async syncDriver(q: QueryFn, after: Trip, before: Trip): Promise<void> {
+    const released = [TripStatus.SEARCHING, TripStatus.COMPLETED, TripStatus.CANCELLED_BY_PASSENGER, TripStatus.CANCELLED_BY_DRIVER].includes(after.status);
+    if (before.driverId && released) {
+      await q('update drivers set active_trip_id = null, last_trip_completed_at = case when $3 then now() else last_trip_completed_at end, updated_at = now() where user_id = $1 and active_trip_id = $2', [before.driverId, after.id, after.status === TripStatus.COMPLETED]);
+    }
+    if (after.status === TripStatus.DRIVER_ASSIGNED && after.driverId) {
+      await q('update drivers set active_trip_id = $2, updated_at = now() where user_id = $1', [after.driverId, after.id]);
+    }
+  }
+
+  async events(tripId: string, after = 0): Promise<Array<TripEvent & { seq: number }>> {
+    const res = await this.db.query<{ seq: string; type: string; status: TripStatus; actor: Actor; at: Date; data: Record<string, unknown> }>('select seq, type, status, actor, at, data from trip_events where trip_id = $1 and seq > $2 order by seq', [tripId, after]);
+    return res.rows.map((r) => ({ type: r.type as TripEvent['type'], tripId, status: r.status, actor: r.actor, at: new Date(r.at).toISOString(), data: r.data, seq: Number(r.seq) }));
+  }
+
+  private async requirePassenger(q: Tx, tripId: string, user: AuthUser): Promise<void> {
+    const t = await this.getRow(q, tripId, true);
+    if (!t) throw notFound('Trip');
+    if (t.passenger_id !== user.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+  }
+
+  private async requireDriver(q: Tx, tripId: string, user: AuthUser): Promise<Trip> {
+    const t = await this.getRow(q, tripId, true);
+    if (!t) throw notFound('Trip');
+    const trip = toTrip(t);
+    if (trip.driverId !== user.userId) throw forbidden('NOT_ASSIGNED_DRIVER', 'Only the assigned driver may do that.');
+    return trip;
+  }
+
+  async cancel(user: AuthUser, tripId: string, reason: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requirePassenger(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'CANCEL', reason: `PASSENGER: ${reason}`.slice(0, 120) }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  async retry(user: AuthUser, tripId: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requirePassenger(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'RETRY' }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  async startPickup(user: AuthUser, tripId: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requireDriver(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'START_PICKUP' }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  async arrive(user: AuthUser, tripId: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requireDriver(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'ARRIVE' }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  async driverCancel(user: AuthUser, tripId: string, reason: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requireDriver(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'DRIVER_CANCEL', reason: reason.slice(0, 60) }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  /** Driver types the passenger's PIN to start the meter. */
+  async startTrip(user: AuthUser, tripId: string, pin: string): Promise<Trip> {
+    return this.db.tx(async (q) => {
+      await this.requireDriver(q, tripId, user);
+      return (await this.apply(q, tripId, () => ({ command: { type: 'START_TRIP', pin }, actor: actorOf(user) }))).trip;
+    });
+  }
+
+  /** Ends the trip: recomputes the fare from the real route, explains any change, settles the driver, posts the ledger. */
+  async completeTrip(user: AuthUser, tripId: string, body: CompleteTripBody): Promise<{ trip: Trip; fareChange: ReturnType<typeof explainFareChange> | null }> {
+    return this.db.tx(async (q) => {
+      const trip = await this.requireDriver(q, tripId, user);
+      const rule = await activeFareRule(q);
+      const actual = { distanceMeters: body.distanceMeters, durationSeconds: body.durationSeconds, waitingMinutes: body.waitingMinutes, startedAt: trip.startedAt ?? trip.createdAt };
+      const finalBreakdown = computeFare(rule, trip.tripClass, actual);
+      const quote = await this.quoteIn(q, trip.quoteId);
+      const fareChange = explainFareChange(quote, actual, rule, 500);
+      const terms = await q<{ platform_fee_bps: number; fixed_fee_minor: number }>('select platform_fee_bps, fixed_fee_minor from drivers where user_id = $1', [user.userId]);
+      const settlement = settleTrip(finalBreakdown.totalMinor, finalBreakdown.currency, {
+        platformFeeBps: terms.rows[0].platform_fee_bps,
+        fixedFeeMinor: terms.rows[0].fixed_fee_minor,
+        effectiveFrom: '',
+        termsVersion: 1,
+      });
+      const { trip: completed } = await this.apply(q, tripId, () => ({ command: { type: 'COMPLETE', finalBreakdown, settlement }, actor: actorOf(user) }));
+      // Cash is collected in the driver's hand: the trip is paid, and the ledger knows who holds the money.
+      if (trip.paymentMethod === 'cash') {
+        const cashCompleted = { ...completed, paymentState: 'paid' as const };
+        await this.persist(q, cashCompleted);
+        await postEntry(
+          q,
+          tripCompletionEntry({
+            tripId: trip.id,
+            paymentMethod: 'cash',
+            totalMinor: finalBreakdown.totalMinor,
+            platformFeeMinor: settlement.platformFeeMinor,
+            driverId: user.userId,
+            at: cashCompleted.completedAt!,
+          }),
+        );
+        return { trip: cashCompleted, fareChange };
+      }
+      return { trip: completed, fareChange };
+    });
+  }
+
+  /** Ledger posting for an M-Pesa trip once the payment is verified. Idempotent on the trip. */
+  async postMpesaCompletion(q: Tx, tripId: string): Promise<void> {
+    const row = await this.getRow(q, tripId, true);
+    if (!row || !row.final_breakdown || !row.settlement || !row.driver_id) throw conflict('TRIP_NOT_COMPLETED', 'The trip has no final fare yet.');
+    await postEntry(
+      q,
+      tripCompletionEntry({
+        tripId,
+        paymentMethod: 'mpesa',
+        totalMinor: row.final_breakdown.totalMinor,
+        platformFeeMinor: row.settlement.platformFeeMinor,
+        driverId: row.driver_id,
+        at: new Date(row.completed_at!).toISOString(),
+      }),
+    );
+  }
+
+  /** Marks a trip's payment state and emits `trip.payment_updated`. */
+  async setPaymentState(q: Tx, tripId: string, state: Trip['paymentState'], detail: Record<string, unknown> = {}): Promise<void> {
+    const row = await this.getRow(q, tripId, true);
+    if (!row) throw notFound('Trip');
+    await q('update trips set payment_state = $2, updated_at = now() where id = $1', [tripId, state]);
+    const seq = Number((await q<{ next: string }>('select coalesce(max(seq), 0) + 1::text as next from trip_events where trip_id = $1', [tripId])).rows[0].next);
+    await q('insert into trip_events (trip_id, seq, type, status, actor, at, data) values ($1,$2,$3,$4,$5::jsonb,now(),$6::jsonb)', [tripId, seq, 'trip.payment_updated', row.status, JSON.stringify(SYSTEM), JSON.stringify({ state, ...detail })]);
+    await this.outbox.enqueue(q, 'trip.event', { type: 'trip.payment_updated', tripId, status: row.status, actor: SYSTEM, at: new Date().toISOString(), data: { state, ...detail }, seq });
+  }
+
+  private async quoteIn(q: QueryFn, id: string): Promise<Quote & { passengerId: string }> {
+    const res = await q<{ passenger_id: string; rule_id: string; rule_version: number; currency: string; trip_class: Quote['tripClass']; origin: Quote['origin']; destination: Quote['destination']; stops: Quote['stops']; estimate: Quote['estimate']; breakdown: Quote['breakdown']; total_minor: number; issued_at: Date; expires_at: Date; fingerprint: string }>(
+      'select * from quotes where id = $1',
+      [id],
+    );
+    const r = res.rows[0];
+    if (!r) throw notFound('Quote');
+    return {
+      id,
+      passengerId: r.passenger_id,
+      ruleId: r.rule_id,
+      ruleVersion: r.rule_version,
+      currency: r.currency as Quote['currency'],
+      tripClass: r.trip_class,
+      origin: r.origin,
+      destination: r.destination,
+      stops: r.stops ?? [],
+      estimate: r.estimate,
+      breakdown: r.breakdown,
+      totalMinor: r.total_minor,
+      issuedAt: new Date(r.issued_at).toISOString(),
+      expiresAt: new Date(r.expires_at).toISOString(),
+      fingerprint: r.fingerprint,
+    };
+  }
+}

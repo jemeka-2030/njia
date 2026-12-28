@@ -1,4 +1,4 @@
-import { restStatus, ServiceSession, DEFAULT_REST_POLICY, HOUR_MS as H } from './rest-guard';
+import { restStatus, ServiceSession, DEFAULT_REST_POLICY, HOUR_MS as H } from './rest-guard.js';
 
 const h = (n: number) => Math.round(n * H);
 const on = (from: number, to: number | null = null): ServiceSession => ({ onlineAtMs: h(from), offlineAtMs: to === null ? null : h(to) });

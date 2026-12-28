@@ -1,5 +1,5 @@
-import { Currency } from '../money/money';
-import { FareRule } from '../pricing/fare-rules';
+import { Currency } from '../money/money.js';
+import { FareRule } from '../pricing/fare-rules.js';
 
 export type { FareRule };
 

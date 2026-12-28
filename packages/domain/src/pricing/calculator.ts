@@ -1,5 +1,5 @@
-import { Currency, mulBps, roundHalfUp } from '../money/money';
-import { FareRule, TripClass, isHourInWindow } from './fare-rules';
+import { Currency, mulBps, roundHalfUp } from '../money/money.js';
+import { FareRule, TripClass, isHourInWindow } from './fare-rules.js';
 
 export type FareLineCode =
   | 'BASE'

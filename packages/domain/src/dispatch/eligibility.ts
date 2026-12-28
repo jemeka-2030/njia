@@ -1,4 +1,4 @@
-import { TripClass } from '../pricing/fare-rules';
+import { TripClass } from '../pricing/fare-rules.js';
 
 export type DocumentType = 'national_id' | 'driving_licence' | 'psv_badge' | 'vehicle_registration' | 'insurance' | 'inspection';
 

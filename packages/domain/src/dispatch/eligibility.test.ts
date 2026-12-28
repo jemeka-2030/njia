@@ -1,4 +1,4 @@
-import { AccountStatus, DriverDocument, DriverSnapshot, IneligibilityReason, REQUIRED_DOCUMENTS, checkEligibility, partitionEligible } from './eligibility';
+import { AccountStatus, DriverDocument, DriverSnapshot, IneligibilityReason, REQUIRED_DOCUMENTS, checkEligibility, partitionEligible } from './eligibility.js';
 
 const NOW = Date.parse('2026-12-28T10:00:00Z');
 const FUTURE = '2027-06-01T00:00:00.000Z';

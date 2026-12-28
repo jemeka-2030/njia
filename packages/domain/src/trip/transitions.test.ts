@@ -1,10 +1,10 @@
-import { Quote, createQuote } from '../pricing/quote';
-import { computeFare } from '../pricing/calculator';
-import { settleTrip } from '../pricing/driver-settlement';
-import { driverTerms, sampleRule } from '../testing/fixtures';
-import { generatePin, hashPin } from './pin';
-import { Actor, createTrip, Trip, TripStatus as S } from './trip';
-import { TRANSITIONS, TripCommand, TripTransitionError, applyCommand, canTransition } from './transitions';
+import { Quote, createQuote } from '../pricing/quote.js';
+import { computeFare } from '../pricing/calculator.js';
+import { settleTrip } from '../pricing/driver-settlement.js';
+import { driverTerms, sampleRule } from '../testing/fixtures.js';
+import { generatePin, hashPin } from './pin.js';
+import { Actor, createTrip, Trip, TripStatus as S } from './trip.js';
+import { TRANSITIONS, TripCommand, TripTransitionError, applyCommand, canTransition } from './transitions.js';
 
 const now = () => new Date('2026-12-28T10:00:00Z');
 const passenger: Actor = { role: 'passenger', userId: 'pax_1' };

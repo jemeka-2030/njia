@@ -1,7 +1,7 @@
-import { Quote, createQuote, quoteFingerprint, validateQuote } from './quote';
-import { explainFareChange } from './adjustments';
-import { DriverTerms, settleTrip, validateDriverTerms } from './driver-settlement';
-import { driverTerms, sampleRule } from '../testing/fixtures';
+import { Quote, createQuote, quoteFingerprint, validateQuote } from './quote.js';
+import { explainFareChange } from './adjustments.js';
+import { DriverTerms, settleTrip, validateDriverTerms } from './driver-settlement.js';
+import { driverTerms, sampleRule } from '../testing/fixtures.js';
 
 const issuedAt = new Date('2026-12-28T10:00:00Z');
 const origin = { lat: -1.2921, lng: 36.8219, name: 'Quickmart East Gate', stageId: 'stage_westlands_01' };

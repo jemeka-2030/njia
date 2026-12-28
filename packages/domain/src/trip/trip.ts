@@ -1,7 +1,7 @@
-import { FareBreakdown } from '../pricing/calculator';
-import { TripClass } from '../pricing/fare-rules';
-import { Place, Quote } from '../pricing/quote';
-import { Settlement } from '../pricing/driver-settlement';
+import { FareBreakdown } from '../pricing/calculator.js';
+import { TripClass } from '../pricing/fare-rules.js';
+import { Place, Quote } from '../pricing/quote.js';
+import { Settlement } from '../pricing/driver-settlement.js';
 
 /**
  * The trip lifecycle is owned by the server. Screens never decide what state a

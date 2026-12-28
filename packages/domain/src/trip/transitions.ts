@@ -1,7 +1,7 @@
-import { FareBreakdown } from '../pricing/calculator';
-import { Settlement } from '../pricing/driver-settlement';
-import { hashPin, MAX_PIN_ATTEMPTS } from './pin';
-import { Actor, ActorRole, MAX_REASSIGNMENTS, Trip, TripEvent, TripStatus } from './trip';
+import { FareBreakdown } from '../pricing/calculator.js';
+import { Settlement } from '../pricing/driver-settlement.js';
+import { hashPin, MAX_PIN_ATTEMPTS } from './pin.js';
+import { Actor, ActorRole, MAX_REASSIGNMENTS, Trip, TripEvent, TripStatus } from './trip.js';
 
 export type TripCommand =
   | { type: 'START_SEARCH' }

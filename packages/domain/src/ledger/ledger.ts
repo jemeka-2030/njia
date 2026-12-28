@@ -1,5 +1,5 @@
-import { Currency } from '../money/money';
-import { EntryDraft, JournalEntry, LedgerError, validateEntry } from './journal';
+import { Currency } from '../money/money.js';
+import { EntryDraft, JournalEntry, LedgerError, validateEntry } from './journal.js';
 
 export interface Balance {
   debitMinor: number;
