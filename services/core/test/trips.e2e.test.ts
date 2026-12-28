@@ -1,3 +1,4 @@
+import { isHourInWindow, localHour, mulBps } from '@njia/domain';
 import { io, type Socket } from 'socket.io-client';
 import { closeApp, createTestApp, freshSchema } from './app.js';
 import { bearer, createDriver, getQuote, nextPhone, signup, sleep, type Session } from './helpers.js';
@@ -28,7 +29,19 @@ describe('the journey — book → offer → accept → pickup → PIN → compl
 
   it('quotes an itemised fare with an expiry', async () => {
     const quote = await getQuote(t, pax);
-    expect(quote.breakdown.lines.map((l: { code: string }) => l.code)).toEqual(['BASE', 'DISTANCE', 'TIME', 'BOOKING_LEVY']);
+    // Fares follow the Nairobi clock, so a quote made at night there legitimately
+    // carries a NIGHT line. Read the window from the active rule; never assume
+    // the test runs in daytime.
+    const rule = (await t.http().get('/v1/fare-rules/active').set(bearer(pax)).expect(200)).body;
+    const atNight = rule.night !== null && isHourInWindow(localHour(new Date().toISOString()), rule.night.startHour, rule.night.endHour);
+    const codes = quote.breakdown.lines.map((l: { code: string }) => l.code);
+    expect(codes).toEqual(atNight ? ['BASE', 'DISTANCE', 'TIME', 'NIGHT', 'BOOKING_LEVY'] : ['BASE', 'DISTANCE', 'TIME', 'BOOKING_LEVY']);
+    const amount = (code: string) => quote.breakdown.lines.find((l: { code: string }) => l.code === code).amountMinor;
+    if (atNight) {
+      // The night line is the rule's percentage of the ride so far, and the levy is never discounted or inflated by it.
+      expect(amount('NIGHT')).toBe(mulBps(amount('BASE') + amount('DISTANCE') + amount('TIME'), rule.night.percentBps));
+      expect(amount('BOOKING_LEVY')).toBe(rule.bookingLevyMinor);
+    }
     expect(quote.totalMinor).toBeGreaterThan(0);
     expect(quote.breakdown.lines.reduce((s: number, l: { amountMinor: number }) => s + l.amountMinor, 0)).toBe(quote.totalMinor);
     expect(Date.parse(quote.expiresAt) - Date.parse(quote.issuedAt)).toBe(600_000);
