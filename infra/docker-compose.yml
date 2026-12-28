@@ -1,0 +1,32 @@
+# Local development stack: PostgreSQL 16 + PostGIS, core API.
+#   cp services/core/.env.example services/core/.env   (set DATABASE_URL as below)
+#   docker compose -f infra/docker-compose.yml up --build
+# Then seed:  npm run seed --workspace @njia/core
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: njia
+      POSTGRES_PASSWORD: njia
+      POSTGRES_DB: njia
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U njia -d njia']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  core:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.core
+    env_file: ../services/core/.env
+    environment:
+      DATABASE_URL: postgres://njia:njia@db:5432/njia
+      PORT: '4000'
+    ports: ['4000:4000']
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:

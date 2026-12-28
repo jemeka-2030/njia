@@ -1,0 +1,16 @@
+name: njia_ui_kit
+description: Wayline design system for Njia — themes and widgets built from generated tokens.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0

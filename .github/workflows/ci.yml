@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: build, typecheck, test (domain · tokens · core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Build (domain → tokens → core)
+        run: npm run build
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Design tokens (WCAG guard rails, generators)
+        run: npm test --workspace @njia/design-tokens
+      - name: Domain (business rules)
+        run: npm test --workspace @njia/domain
+      - name: Core (API against embedded PostgreSQL)
+        run: npm test --workspace @njia/core
+
+  tokens-in-sync:
+    name: generated Dart tokens match tokens.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace @njia/design-tokens
+      - name: The committed Dart file must equal the freshly generated one
+        run: diff -u packages/ui_kit/lib/src/wayline_tokens.dart packages/design-tokens/dist/dart/wayline_tokens.dart
+
+  flutter:
+    name: Flutter (ui_kit · passenger · driver)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    if: hashFiles('packages/ui_kit/pubspec.yaml', 'apps/passenger/pubspec.yaml', 'apps/driver/pubspec.yaml') != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Flutter version
+        run: flutter --version
+      - name: ui_kit
+        working-directory: packages/ui_kit
+        run: flutter pub get && flutter analyze --fatal-infos && flutter test
+      - name: passenger app
+        working-directory: apps/passenger
+        run: flutter pub get && flutter analyze --fatal-infos && flutter test
+      - name: driver app
+        working-directory: apps/driver
+        run: flutter pub get && flutter analyze --fatal-infos && flutter test
