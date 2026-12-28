@@ -35,7 +35,8 @@ class Ribbon extends StatelessWidget {
           height: height,
           width: double.infinity,
           child: CustomPaint(
-              painter: _RibbonPainter(color: color, progress: progress)),
+            painter: _RibbonPainter(color: color, progress: progress),
+          ),
         ),
       ),
     );

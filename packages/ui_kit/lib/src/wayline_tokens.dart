@@ -1,5 +1,8 @@
 // Wayline design tokens — GENERATED FILE, do not edit.
 // Source: packages/design-tokens/tokens.json
+//
+// Kept out of dart format: this file must equal the generator output byte for byte.
+// dart format off
 
 import 'dart:ui' show Color;
 
@@ -34,8 +37,7 @@ abstract final class Wayline {
   static const typographyFamilyDisplay = 'Bricolage Grotesque';
   static const typographyFamilyBody = 'Plus Jakarta Sans';
   static const typographyFamilyNumeric = 'Plus Jakarta Sans';
-  static const typographyFamilyFallback =
-      'system-ui, -apple-system, Roboto, sans-serif';
+  static const typographyFamilyFallback = 'system-ui, -apple-system, Roboto, sans-serif';
   static const double typographySizeXs = 12.0;
   static const double typographySizeSm = 14.0;
   static const double typographySizeMd = 16.0;

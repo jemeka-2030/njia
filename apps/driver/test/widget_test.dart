@@ -13,6 +13,13 @@ void main() {
     expect(find.byType(FilledButton), findsOneWidget);
     final size = tester.getSize(find.byType(FilledButton));
     expect(size.height, greaterThanOrEqualTo(Wayline.layoutDriverButton));
+    // Glanceable: the label respects the driver minimum text size.
+    final label = DefaultTextStyle.of(tester.element(find.text('Go offline')))
+        .style;
+    expect(
+      label.fontSize,
+      greaterThanOrEqualTo(Wayline.typographyDriverMinBody),
+    );
   });
 
   testWidgets('the net figure and the ribbon follow the mood', (tester) async {
@@ -32,8 +39,9 @@ void main() {
     );
   });
 
-  testWidgets('keeps its layout on a phone at double text size',
-      (tester) async {
+  testWidgets('keeps its layout on a phone at double text size', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;

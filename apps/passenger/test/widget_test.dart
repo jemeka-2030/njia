@@ -52,8 +52,9 @@ void main() {
     );
   });
 
-  testWidgets('keeps its layout on a phone at double text size',
-      (tester) async {
+  testWidgets('keeps its layout on a phone at double text size', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;

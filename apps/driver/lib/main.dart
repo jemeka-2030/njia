@@ -79,9 +79,15 @@ class DashboardScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(Wayline.spaceLg),
               child: FilledButton(
+                // Glanceable: a driver never reads a label below the driver minimum.
+                // Derived from the theme's label style so the typeface is inherited.
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(
                     Wayline.layoutDriverButton,
+                  ),
+                  textStyle: t.labelLarge?.copyWith(
+                    fontSize: Wayline.typographyDriverMinBody,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 onPressed: () {},

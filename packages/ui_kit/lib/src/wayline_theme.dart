@@ -18,11 +18,11 @@ enum NjiaMood {
 
   /// "Dawn", "Day", "Dusk", "Night" — the name the tokens give this mood.
   String get label => switch (this) {
-        NjiaMood.sahabu => Wayline.themeSahabuLabel,
-        NjiaMood.mochana => Wayline.themeMochanaLabel,
-        NjiaMood.jioni => Wayline.themeJioniLabel,
-        NjiaMood.usiku => Wayline.themeUsikuLabel,
-      };
+    NjiaMood.sahabu => Wayline.themeSahabuLabel,
+    NjiaMood.mochana => Wayline.themeMochanaLabel,
+    NjiaMood.jioni => Wayline.themeJioniLabel,
+    NjiaMood.usiku => Wayline.themeUsikuLabel,
+  };
 }
 
 /// Picks the mood for a local 24-hour clock. Usiku wraps around midnight.
@@ -70,65 +70,69 @@ class WaylinePalette {
 /// Looks up the generated colours for a mood — every role comes from that
 /// mood's resolved theme tokens, never from a raw colour token.
 WaylinePalette paletteFor(NjiaMood mood) => switch (mood) {
-      NjiaMood.sahabu => const WaylinePalette(
-          surface: Wayline.themeSahabuSurfacePrimary,
-          elevated: Wayline.themeSahabuSurfaceElevated,
-          text: Wayline.themeSahabuTextPrimary,
-          textSecondary: Wayline.themeSahabuTextSecondary,
-          border: Wayline.themeSahabuBorder,
-          borderStrong: Wayline.themeSahabuBorderStrong,
-          ribbon: Wayline.themeSahabuRibbon,
-          attention: Wayline.themeSahabuAttention,
-          emergency: Wayline.themeSahabuEmergency,
-          info: Wayline.themeSahabuInfo,
-          onRibbon: Wayline.themeSahabuOnRibbon,
-        ),
-      NjiaMood.mochana => const WaylinePalette(
-          surface: Wayline.themeMochanaSurfacePrimary,
-          elevated: Wayline.themeMochanaSurfaceElevated,
-          text: Wayline.themeMochanaTextPrimary,
-          textSecondary: Wayline.themeMochanaTextSecondary,
-          border: Wayline.themeMochanaBorder,
-          borderStrong: Wayline.themeMochanaBorderStrong,
-          ribbon: Wayline.themeMochanaRibbon,
-          attention: Wayline.themeMochanaAttention,
-          emergency: Wayline.themeMochanaEmergency,
-          info: Wayline.themeMochanaInfo,
-          onRibbon: Wayline.themeMochanaOnRibbon,
-        ),
-      NjiaMood.jioni => const WaylinePalette(
-          surface: Wayline.themeJioniSurfacePrimary,
-          elevated: Wayline.themeJioniSurfaceElevated,
-          text: Wayline.themeJioniTextPrimary,
-          textSecondary: Wayline.themeJioniTextSecondary,
-          border: Wayline.themeJioniBorder,
-          borderStrong: Wayline.themeJioniBorderStrong,
-          ribbon: Wayline.themeJioniRibbon,
-          attention: Wayline.themeJioniAttention,
-          emergency: Wayline.themeJioniEmergency,
-          info: Wayline.themeJioniInfo,
-          onRibbon: Wayline.themeJioniOnRibbon,
-        ),
-      NjiaMood.usiku => const WaylinePalette(
-          surface: Wayline.themeUsikuSurfacePrimary,
-          elevated: Wayline.themeUsikuSurfaceElevated,
-          text: Wayline.themeUsikuTextPrimary,
-          textSecondary: Wayline.themeUsikuTextSecondary,
-          border: Wayline.themeUsikuBorder,
-          borderStrong: Wayline.themeUsikuBorderStrong,
-          ribbon: Wayline.themeUsikuRibbon,
-          attention: Wayline.themeUsikuAttention,
-          emergency: Wayline.themeUsikuEmergency,
-          info: Wayline.themeUsikuInfo,
-          onRibbon: Wayline.themeUsikuOnRibbon,
-        ),
-    };
+  NjiaMood.sahabu => const WaylinePalette(
+    surface: Wayline.themeSahabuSurfacePrimary,
+    elevated: Wayline.themeSahabuSurfaceElevated,
+    text: Wayline.themeSahabuTextPrimary,
+    textSecondary: Wayline.themeSahabuTextSecondary,
+    border: Wayline.themeSahabuBorder,
+    borderStrong: Wayline.themeSahabuBorderStrong,
+    ribbon: Wayline.themeSahabuRibbon,
+    attention: Wayline.themeSahabuAttention,
+    emergency: Wayline.themeSahabuEmergency,
+    info: Wayline.themeSahabuInfo,
+    onRibbon: Wayline.themeSahabuOnRibbon,
+  ),
+  NjiaMood.mochana => const WaylinePalette(
+    surface: Wayline.themeMochanaSurfacePrimary,
+    elevated: Wayline.themeMochanaSurfaceElevated,
+    text: Wayline.themeMochanaTextPrimary,
+    textSecondary: Wayline.themeMochanaTextSecondary,
+    border: Wayline.themeMochanaBorder,
+    borderStrong: Wayline.themeMochanaBorderStrong,
+    ribbon: Wayline.themeMochanaRibbon,
+    attention: Wayline.themeMochanaAttention,
+    emergency: Wayline.themeMochanaEmergency,
+    info: Wayline.themeMochanaInfo,
+    onRibbon: Wayline.themeMochanaOnRibbon,
+  ),
+  NjiaMood.jioni => const WaylinePalette(
+    surface: Wayline.themeJioniSurfacePrimary,
+    elevated: Wayline.themeJioniSurfaceElevated,
+    text: Wayline.themeJioniTextPrimary,
+    textSecondary: Wayline.themeJioniTextSecondary,
+    border: Wayline.themeJioniBorder,
+    borderStrong: Wayline.themeJioniBorderStrong,
+    ribbon: Wayline.themeJioniRibbon,
+    attention: Wayline.themeJioniAttention,
+    emergency: Wayline.themeJioniEmergency,
+    info: Wayline.themeJioniInfo,
+    onRibbon: Wayline.themeJioniOnRibbon,
+  ),
+  NjiaMood.usiku => const WaylinePalette(
+    surface: Wayline.themeUsikuSurfacePrimary,
+    elevated: Wayline.themeUsikuSurfaceElevated,
+    text: Wayline.themeUsikuTextPrimary,
+    textSecondary: Wayline.themeUsikuTextSecondary,
+    border: Wayline.themeUsikuBorder,
+    borderStrong: Wayline.themeUsikuBorderStrong,
+    ribbon: Wayline.themeUsikuRibbon,
+    attention: Wayline.themeUsikuAttention,
+    emergency: Wayline.themeUsikuEmergency,
+    info: Wayline.themeUsikuInfo,
+    onRibbon: Wayline.themeUsikuOnRibbon,
+  ),
+};
 
 /// Builds a Material theme purely from Wayline tokens.
 ///
 /// Njia has one accent. The ribbon fills the primary and secondary roles and
 /// Material derives its containers from it; `attention` and `info` are never
 /// given to Material components — they are used deliberately, by name.
+///
+/// Raised surfaces (cards, sheets, dialogs) take the sheet token, so a card
+/// reads as a sheet on paper. Decorative boundaries (chip outlines, the
+/// lighter outlines) take the faint border token, the same one dividers use.
 ThemeData waylineTheme(NjiaMood mood) {
   final p = paletteFor(mood);
   final dark = p.isDark;
@@ -141,7 +145,10 @@ ThemeData waylineTheme(NjiaMood mood) {
     surface: p.surface,
     onSurface: p.text,
     onSurfaceVariant: p.textSecondary,
+    surfaceContainerLowest: p.elevated,
+    surfaceContainerLow: p.elevated,
     outline: p.borderStrong,
+    outlineVariant: p.border,
     error: p.emergency,
     onError: Colors.white,
   );
@@ -153,23 +160,22 @@ ThemeData waylineTheme(NjiaMood mood) {
   );
   final sizes = WaylineThemeSizes.of();
   return base.copyWith(
-    textTheme:
-        base.textTheme.apply(bodyColor: p.text, displayColor: p.text).copyWith(
-              displayLarge: base.textTheme.displayLarge?.copyWith(
-                fontSize: sizes.display,
-                fontWeight: FontWeight.w600,
-              ),
-              headlineMedium: base.textTheme.headlineMedium?.copyWith(
-                fontSize: sizes.title,
-                fontWeight: FontWeight.w600,
-              ),
-              bodyLarge: base.textTheme.bodyLarge?.copyWith(
-                fontSize: sizes.body,
-              ),
-              labelLarge: base.textTheme.labelLarge?.copyWith(
-                fontSize: sizes.label,
-              ),
-            ),
+    textTheme: base.textTheme
+        .apply(bodyColor: p.text, displayColor: p.text)
+        .copyWith(
+          displayLarge: base.textTheme.displayLarge?.copyWith(
+            fontSize: sizes.display,
+            fontWeight: FontWeight.w600,
+          ),
+          headlineMedium: base.textTheme.headlineMedium?.copyWith(
+            fontSize: sizes.title,
+            fontWeight: FontWeight.w600,
+          ),
+          bodyLarge: base.textTheme.bodyLarge?.copyWith(fontSize: sizes.body),
+          labelLarge: base.textTheme.labelLarge?.copyWith(
+            fontSize: sizes.label,
+          ),
+        ),
     cardTheme: CardThemeData(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Wayline.radiusCard),
@@ -204,11 +210,11 @@ class WaylineThemeSizes {
   });
 
   factory WaylineThemeSizes.of() => const WaylineThemeSizes(
-        display: Wayline.typographySize2xl,
-        title: Wayline.typographySizeXl,
-        body: Wayline.typographySizeMd,
-        label: Wayline.typographySizeSm,
-      );
+    display: Wayline.typographySize2xl,
+    title: Wayline.typographySizeXl,
+    body: Wayline.typographySizeMd,
+    label: Wayline.typographySizeSm,
+  );
 
   final double display;
   final double title;

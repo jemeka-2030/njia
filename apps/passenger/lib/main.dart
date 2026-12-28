@@ -39,7 +39,11 @@ class HomeScreen extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  Wayline.spaceLg, Wayline.spaceLg, Wayline.spaceLg, 0),
+                Wayline.spaceLg,
+                Wayline.spaceLg,
+                Wayline.spaceLg,
+                0,
+              ),
               child: Row(
                 children: [
                   // Shrinks only when the chip leaves no room; the brand is never cut off.
@@ -66,23 +70,32 @@ class HomeScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(Wayline.spaceLg),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                      color: p.elevated,
-                      borderRadius: BorderRadius.circular(Wayline.radiusCard)),
+                    color: p.elevated,
+                    borderRadius: BorderRadius.circular(Wayline.radiusCard),
+                  ),
                   child: const Center(child: Text('Map')),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(Wayline.spaceLg,
-                  Wayline.spaceXl, Wayline.spaceLg, Wayline.spaceLg),
+              padding: const EdgeInsets.fromLTRB(
+                Wayline.spaceLg,
+                Wayline.spaceXl,
+                Wayline.spaceLg,
+                Wayline.spaceLg,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('Wapi?',
-                      style: t.displayLarge?.copyWith(color: p.ribbon)),
+                  Text(
+                    'Wapi?',
+                    style: t.displayLarge?.copyWith(color: p.ribbon),
+                  ),
                   const SizedBox(height: Wayline.spaceSm),
-                  Text("Know the way. Know the price. Know who's driving.",
-                      style: t.bodyLarge?.copyWith(color: p.textSecondary)),
+                  Text(
+                    "Know the way. Know the price. Know who's driving.",
+                    style: t.bodyLarge?.copyWith(color: p.textSecondary),
+                  ),
                   const SizedBox(height: Wayline.spaceLg),
                   Ribbon(color: p.ribbon, progress: 0.25, height: 6),
                 ],
