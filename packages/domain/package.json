@@ -1,0 +1,13 @@
+{
+  "name": "@njia/domain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Njia pure business rules: money, pricing, trip state machine, dispatch, rest guard, ledger. No framework, no I/O.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test": "jest"
+  }
+}

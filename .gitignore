@@ -45,3 +45,4 @@ apps/*/ios/Flutter/flutter_export_environment.sh
 .idea/
 .vscode/*
 !.vscode/settings.json.example
+dist-test/
