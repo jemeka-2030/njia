@@ -23,8 +23,27 @@ const isHex = (v: unknown): boolean => typeof v === 'string' && /^#[0-9a-f]{6}$/
 
 const dartColor = (hex: string) => `Color(0xFF${hex.slice(1).toUpperCase()})`;
 
-function dartLiteral(value: string | number): string {
-  if (typeof value === 'number') return String(value);
+/** Token groups that measure length in logical pixels. */
+const LENGTH_GROUPS = ['space', 'radius', 'layout'];
+
+/** Text sizes and line heights are lengths too, whatever group they live in. */
+const isLength = (path: string): boolean => {
+  const [group, subgroup] = path.split('.');
+  return LENGTH_GROUPS.includes(group) || subgroup === 'size' || subgroup === 'lineHeight' || path === 'typography.driverMinBody';
+};
+
+/**
+ * A number with the Dart type it is declared with. Lengths become `double`
+ * because every sizing API in Flutter takes one; integral counts (font
+ * weights, durations) stay `int`.
+ */
+function dartNumber(path: string, value: number): { type: 'int' | 'double'; literal: string } {
+  if (!Number.isFinite(value)) throw new Error(`token ${path} is not a finite number`);
+  if (isLength(path) || !Number.isInteger(value)) return { type: 'double', literal: Number.isInteger(value) ? `${value}.0` : String(value) };
+  return { type: 'int', literal: String(value) };
+}
+
+function dartLiteral(value: string): string {
   return isHex(value) ? dartColor(value) : `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
@@ -63,7 +82,7 @@ export function toCss(): string {
   return lines.join('\n');
 }
 
-/** Dart constants: colours as 0xFFRRGGBB ints, numbers and plain strings as consts. */
+/** Dart constants: colours as 0xFFRRGGBB values, lengths as doubles, counts as ints, strings as consts. */
 export function toDart(): string {
   const lines: string[] = [
     '// Wayline design tokens — GENERATED FILE, do not edit.',
@@ -76,8 +95,10 @@ export function toDart(): string {
   ];
   for (const [path, value] of Object.entries(flattenTokens(tokens))) {
     if (path.startsWith('themes.') || path.startsWith('meta.')) continue;
-    if (typeof value === 'string' || typeof value === 'number') {
-      lines.push(`  static const ${dartName(path)} = ${dartLiteral(value)};`);
+    if (typeof value === 'string') lines.push(`  static const ${dartName(path)} = ${dartLiteral(value)};`);
+    if (typeof value === 'number') {
+      const { type, literal } = dartNumber(path, value);
+      lines.push(`  static const ${type} ${dartName(path)} = ${literal};`);
     }
   }
   for (const name of themeNames) {
@@ -85,6 +106,7 @@ export function toDart(): string {
     const pascal = name.charAt(0).toUpperCase() + name.slice(1);
     for (const [, , key, suffix] of roles) lines.push(`  static const theme${pascal}${suffix} = ${dartColor(t[key])};`);
     lines.push(`  static const theme${pascal}Name = '${name}';`);
+    lines.push(`  static const theme${pascal}Label = ${dartLiteral(t.label)};`);
   }
   lines.push('}', '');
   return lines.join('\n');

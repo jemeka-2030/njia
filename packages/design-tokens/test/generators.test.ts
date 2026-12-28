@@ -44,13 +44,28 @@ describe('Dart generator', () => {
     expect(dart).toContain("import 'dart:ui' show Color;");
     expect(dart).toContain('abstract final class Wayline {');
     expect(dart).toContain('static const colorSurfacePaper = Color(0xFFF5F0E6);');
-    expect(dart).toContain(`static const radiusSheet = ${tokens.radius.sheet};`);
+    expect(dart).toContain(`static const double radiusSheet = ${tokens.radius.sheet}.0;`);
+  });
+
+  it('declares lengths as doubles and counts as ints', () => {
+    const typed = [...dart.matchAll(/static const (int|double) (\w+) = ([^;]+);/g)].map((m) => ({ type: m[1], name: m[2], literal: m[3] }));
+    expect(typed.length).toBeGreaterThan(30);
+    for (const { type, name, literal } of typed) {
+      const isCount = name.endsWith('Ms') || /^typographyWeight/.test(name);
+      // The declaration is the subject, so a failure names the offending token.
+      expect(`${name} ${type} ${literal}`).toMatch(isCount ? /^\w+ int -?\d+$/ : /^\w+ double (-?\d+\.\d+|-?\d+e-?\d+)$/);
+    }
+    expect(dart).toContain('static const double spaceLg = 16.0;');
+    expect(dart).toContain('static const double typographyLineHeightTight = 1.15;');
+    expect(dart).toContain('static const int motionFastMs = 120;');
+    expect(dart).toContain('static const int typographyWeightSemibold = 600;');
   });
 
   it('names theme colours predictably', () => {
     expect(dart).toContain('static const themeUsikuRibbon = ');
     expect(dart).toContain('static const themeMochanaTextPrimary = ');
     expect(dart).toContain("static const themeUsikuName = 'usiku';");
+    expect(dart).toContain("static const themeUsikuLabel = 'Night';");
   });
 
   it('is balanced and ends the class', () => {
