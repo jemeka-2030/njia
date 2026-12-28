@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.14.0
   njia_ui_kit:
     path: ../../packages/ui_kit
 
