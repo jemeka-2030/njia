@@ -4,6 +4,10 @@ One prompt per phase (0–14) plus the shared global context. Run **one phase pe
 
 Source of truth: `docs/master-plan.md` Part 7.
 
+Hand-off blocks (paste last, after the phase prompt):
+
+- [handoff-engineering-foundation.md](handoff-engineering-foundation.md) — state of the repo as built after the engineering foundation, including every deviation from the Phase 3 prompt.
+
 - [00-global-context.md](00-global-context.md)
 - [01-phase-0-business-legal-and-supplier-vali.md](01-phase-0-business-legal-and-supplier-vali.md)
 - [02-phase-1-product-specification-and-contra.md](02-phase-1-product-specification-and-contra.md)

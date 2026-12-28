@@ -17,6 +17,7 @@
     "test": "npm run test --workspaces --if-present",
     "test:domain": "npm test --workspace @njia/domain",
     "test:core": "npm test --workspace @njia/core",
+    "test:flutter": "for d in packages/ui_kit apps/passenger apps/driver; do (cd $d && flutter pub get && dart format --output=none --set-exit-if-changed lib test && flutter analyze --fatal-infos && flutter test) || exit 1; done",
     "dev:core": "npm run dev --workspace @njia/core",
     "migrate": "npm run migrate --workspace @njia/core --"
   },

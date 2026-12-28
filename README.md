@@ -23,13 +23,14 @@ Supporting packages: `packages/domain` (pure business rules), `packages/design-t
 
 ## Status
 
-See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **232 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and app shells are scaffolded and verified by CI only. The web console and portal are not started.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **233 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
 
 ## Quick start
 
 ```bash
 npm ci
 npm run build && npm test        # tokens · domain · core
+npm run test:flutter            # ui_kit · passenger · driver (needs Flutter 3.50.4)
 cp services/core/.env.example services/core/.env
 docker compose -f infra/docker-compose.yml up --build   # Postgres + API on :4000
 npm run seed --workspace @njia/core

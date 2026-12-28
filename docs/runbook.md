@@ -4,7 +4,8 @@
 
 - Node 24 (ESM packages; Jest needs `--experimental-vm-modules`, already set in the scripts).
 - For the service: PostgreSQL 16+. Tests need no database — they boot an **embedded PostgreSQL 18** (binaries fetched from Maven Central on first run).
-- Flutter stable is only needed to work on `packages/ui_kit`, `apps/passenger`, `apps/driver`.
+- Flutter **3.50.4** (the version CI pins) is only needed to work on `packages/ui_kit`, `apps/passenger`, `apps/driver`.
+- Material comes from the `material_ui` package, not the SDK. Import `package:material_ui/material_ui.dart`; never `package:flutter/material.dart` — it is deprecated since Flutter 3.47 and, in this Flutter, is a *separate copy* of the library whose types do not mix with `material_ui`'s. CI runs the analyzer with `--fatal-infos`, so a deprecated import fails the build.
 
 ## Install and verify
 
@@ -12,8 +13,27 @@
 npm ci
 npm run build        # domain → design-tokens → core
 npm run typecheck
-npm test             # tokens (40) · domain (151) · core (41, real Postgres)
+npm test             # tokens (42) · domain (151) · core (41, real Postgres)
+npm run test:flutter # ui_kit (15) · passenger (4) · driver (3): format check, analyze, tests
 ```
+
+## Flutter packages
+
+```bash
+npm run test:flutter                          # everything CI's Flutter job runs, locally
+npm run build --workspace @njia/design-tokens # regenerates the Dart tokens…
+cp packages/design-tokens/dist/dart/wayline_tokens.dart packages/ui_kit/lib/src/wayline_tokens.dart   # …ship the new copy
+```
+
+Rules that keep the three packages honest:
+
+- `packages/ui_kit/lib/src/wayline_tokens.dart` is **generated**. Never edit or reformat it; regenerate and copy. The generator writes a `dart format off` marker, and a design-tokens test fails the moment the shipped copy differs by even a newline.
+- **Colour comes from the mood, never from a raw token.** Screens take a `NjiaMood`, get a `WaylinePalette` with `paletteFor(mood)` and a theme with `waylineTheme(mood)`. Tests assert every colour role equals its token for every mood.
+- **Derive text styles from the theme** (`Theme.of(context).textTheme.labelLarge?.copyWith(…)`), never write a bare `TextStyle(fontSize: …)` at a widget site: a bare style drops the typeface.
+- Lengths are `double` tokens (`Wayline.spaceLg`, `Wayline.radiusCard`) and fit Flutter's sizing APIs directly; counts such as `Wayline.motionFastMs` are `int`.
+- Money is formatted with `formatKes(minor)` from integer minor units, mirroring the domain's `formatMoney`.
+- Widget tests set `hour` on the app (`NjiaPassengerApp(hour: 22)`) to pin the mood; a screen should also pass the phone-width, double-text-size test (`tester.view.physicalSize`, `textScaleFactorTestValue = 2`).
+- To look at a screen, render it in a test with `tester.binding.runAsync(() => boundary.toImage())` and `pumpAndSettle()` — without `runAsync` the second readback hangs, and without settling you capture a theme mid-transition.
 
 ## Run the core locally
 

@@ -48,6 +48,9 @@ now.ribbon; // concrete hex, e.g. '#0C7060'
 ```
 
 ```dart
-// copied into apps/passenger/lib/design/wayline_tokens.dart by the build
-Color(Wayline.themeUsikuRibbon)
+// packages/ui_kit/lib/src/wayline_tokens.dart — generated, never edited or formatted
+// Colours are Color values, lengths are double, counts are int.
+Wayline.themeUsikuRibbon        // Color — the night ribbon
+Wayline.spaceLg                // double — 16.0 logical pixels
+Wayline.motionFastMs           // int — 120 milliseconds
 ```
