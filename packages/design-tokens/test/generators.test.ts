@@ -42,6 +42,8 @@ describe('Dart generator', () => {
 
   it('declares the Wayline class with colours and sizes', () => {
     expect(dart).toContain("import 'dart:ui' show Color;");
+    // Without this, dart format would rewrap long tokens and break the sync check.
+    expect(dart).toContain('// dart format off\n');
     expect(dart).toContain('abstract final class Wayline {');
     expect(dart).toContain('static const colorSurfacePaper = Color(0xFFF5F0E6);');
     expect(dart).toContain(`static const double radiusSheet = ${tokens.radius.sheet}.0;`);
@@ -85,5 +87,10 @@ describe('Dart generator', () => {
   it('matches the file the build produces', () => {
     const onDisk = readFileSync(join(__dirname, '..', 'dist', 'dart', 'wayline_tokens.dart'), 'utf8');
     expect(onDisk).toBe(dart);
+  });
+
+  it('is exactly what the Flutter kit ships', () => {
+    const shipped = readFileSync(join(__dirname, '..', '..', 'ui_kit', 'lib', 'src', 'wayline_tokens.dart'), 'utf8');
+    expect(shipped).toBe(dart);
   });
 });

@@ -87,6 +87,9 @@ export function toDart(): string {
   const lines: string[] = [
     '// Wayline design tokens — GENERATED FILE, do not edit.',
     '// Source: packages/design-tokens/tokens.json',
+    '//',
+    '// Kept out of dart format: this file must equal the generator output byte for byte.',
+    '// dart format off',
     '',
     "import 'dart:ui' show Color;",
     '',
