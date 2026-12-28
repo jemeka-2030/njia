@@ -1,0 +1,25 @@
+{
+  "name": "@njia/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wayline design tokens for Njia \u2014 single source of truth for colour, type, space, radius, motion, haptics and themes.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "tokens.json"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tokens.json": "./tokens.json",
+    "./css/*": "./dist/css/*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node dist/generate.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && jest"
+  }
+}
