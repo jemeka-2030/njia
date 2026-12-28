@@ -27,7 +27,7 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
-      - name: Build (domain → tokens → core)
+      - name: Build (domain → tokens → contracts → core)
         run: npm run build
       - name: Typecheck
         run: npm run typecheck
@@ -35,6 +35,8 @@ jobs:
         run: npm test --workspace @njia/design-tokens
       - name: Domain (business rules)
         run: npm test --workspace @njia/domain
+      - name: Contracts (OpenAPI + event schemas)
+        run: npm test --workspace @njia/contracts
       - name: Core (API against embedded PostgreSQL)
         run: npm test --workspace @njia/core
 

@@ -13,9 +13,9 @@
 
 ```bash
 npm ci
-npm run build        # domain → design-tokens → core
+npm run build        # domain → design-tokens → contracts → core
 npm run typecheck
-npm test             # tokens (42) · domain (151) · core (47, real Postgres)
+npm test             # tokens (42) · domain (151) · contracts (11) · core (61, real Postgres)
 npm run test:flutter # ui_kit (15) · passenger (4) · driver (3): format check, analyze, tests
 ```
 
@@ -76,6 +76,8 @@ Everything is validated at boot (`src/config/env.ts`); the process refuses to st
 | `OTP_DEV_CODE` | Fixed code for development **only**; ignored in production. |
 | `DISPATCH_TTL_MS` | How long an offer stays open for one driver (12 s). |
 | `LOCATION_STALE_MS` | GPS older than this is treated as absent (60 s). |
+| `RATE_LIMIT_WINDOW_SECONDS` | One fixed window for all buckets (60 s). |
+| `RATE_LIMIT_MAX` / `RATE_LIMIT_AUTH_MAX` / `RATE_LIMIT_WEBHOOK_MAX` | Requests allowed per window: any route / sign-in routes / provider webhooks (600 / 30 / 600). Counts are per user when signed in, per client address when not; in-process, so per instance. `/healthz` and `/readyz` are never throttled. |
 
 Never commit `.env`. Production needs a real SMS provider adapter before launch; today codes are logged by the `console` provider.
 
@@ -89,16 +91,24 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Pricing | `POST /quotes`, `GET /fare-rules/active` |
 | Trips (passenger) | `POST /trips`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay` |
 | Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
+| Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts` (admin · finance) |
 | Admin | `POST /admin/drivers/:id/verify` |
-| Webhooks | `POST /webhooks/payments/:provider` (signed) |
+| Webhooks | `POST /webhooks/payments/:provider` (signed; `kind` = `collection` \| `payout`) |
+| Contract | `GET /v1/openapi.json` — the OpenAPI 3.1 document from `packages/contracts`, proven equal to the routes the build serves |
 | Real-time | Socket.IO namespace `/rt`, auth `{ token }` — without a valid access token the socket is **refused at the handshake** and never connects; the default namespace is refused too. Then `trip:subscribe { tripId }` → `trip:event` |
 
-Errors always look like `{ status, error: { code, message, details? } }`.
+Errors always look like `{ status, error: { code, message, details? } }`. A rate-limited request gets `429 RATE_LIMITED` with a `Retry-After` header.
+
+### The money desk
+
+- **Refunds** (`POST /admin/refunds`, body `{ tripId, reason }`): M-Pesa trips only, only when `payment_state` is `paid`. Takes back the driver net and the platform fee, credits what the passenger is owed via the provider clearing account, sets the trip `refunded`, and writes an audit-log entry. A real provider adapter moves the actual money later; the ledger records the liability immediately. Cash trips are refunded out of band — the driver holds the money.
+- **Payouts** (`POST /admin/payouts`, body `{ driverId, amountMinor? }`): the amount defaults to everything the driver is owed (payable minus cash held). The payout is `pending` and moves no money until a **signed** provider callback with `"kind":"payout"` confirms it; only then is the ledger posted. Overpaying what is due is refused, and every step is in the audit log.
 
 ### Simulating an M-Pesa callback in development
 
 ```bash
-BODY='{"providerTransactionId":"mock_<intentId>","status":"SUCCESS"}'
+BODY='{"providerTransactionId":"mock_<intentId>","status":"SUCCESS"}'          # collections
+BODY='{"kind":"payout","providerTransactionId":"mockpay_<payoutId>","status":"SUCCESS"}'  # payouts
 SIG=$(node -e "console.log(require('crypto').createHmac('sha256',process.env.PAYMENT_WEBHOOK_SECRET).update(process.argv[1]).digest('hex'))" "$BODY")
 curl -X POST localhost:4000/v1/webhooks/payments/mock -H 'content-type: application/json' -H "x-njia-signature: $SIG" -d "$BODY"
 ```
@@ -107,7 +117,8 @@ curl -X POST localhost:4000/v1/webhooks/payments/mock -H 'content-type: applicat
 
 - **Migrations are forward-only** (`services/core/src/db/migrations/NNN_name.sql`). Each runs in its own transaction and is recorded in `schema_migrations`. `npm run migrate --workspace @njia/core`.
 - **Never edit the ledger.** Post it correctly or post a reversal.
-- Back up with `pg_dump`; the journal and `trip_events` are the audit trail — restore drills are part of Phase 11.
+- **Never edit the audit log either** (`audit_log`, append-only by trigger): privileged actions — driver verification, refunds, payouts — are recorded there in the same transaction as the action. Corrections are new entries, never edits.
+- Back up with `pg_dump`; the journal, `trip_events` and `audit_log` are the audit trail — restore drills are part of Phase 11.
 - Dispatch and the outbox run on `DISPATCH_TICK_MS` timers inside the API process; they are safe to run on several instances (row locks + `FOR UPDATE SKIP LOCKED`).
 - Going offline is refused mid-trip; a driver who reaches the rest limit is forced offline automatically unless a trip is running.
 

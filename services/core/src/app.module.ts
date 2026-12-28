@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard, RolesGuard } from './common/auth.guards.js';
+import { RateLimitGuard } from './common/rate-limit.js';
+import { CommonModule } from './common/common.module.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 import { ConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './db/db.module.js';
@@ -16,10 +18,11 @@ import { PaymentsModule } from './payments/payments.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, OutboxModule, LedgerModule, HealthModule, AuthModule, DriversModule, PricingModule, TripsModule, DispatchModule, PaymentsModule, RealtimeModule],
+  imports: [CommonModule, ConfigModule, DatabaseModule, OutboxModule, LedgerModule, HealthModule, AuthModule, DriversModule, PricingModule, TripsModule, DispatchModule, PaymentsModule, RealtimeModule],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
   ],
 })

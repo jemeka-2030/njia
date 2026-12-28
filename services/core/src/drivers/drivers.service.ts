@@ -4,6 +4,7 @@ import { DB } from '../db/db.js';
 import type { Db, QueryFn } from '../db/db.js';
 
 import { AuthUser } from '../common/auth.decorators.js';
+import { AuditService } from '../common/audit.js';
 import { conflict, notFound } from '../common/errors.js';
 import { distanceMeters } from '../common/geo.js';
 import { newId } from '../common/ids.js';
@@ -61,6 +62,7 @@ export class DriversService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly outbox: OutboxService,
+    private readonly audit: AuditService,
   ) {}
 
   async getDriver(userId: string): Promise<DriverRow | null> {
@@ -203,7 +205,7 @@ export class DriversService {
     );
   }
 
-  /** Admin action: verifies every pending document and activates the driver. Audited by who/when on each row. */
+  /** Admin action: verifies every pending document and activates the driver. Audited by who/when on each row — and in the audit log. */
   async verifyDriver(admin: AuthUser, driverId: string): Promise<{ status: string; verified: number }> {
     return this.db.tx(async (q) => {
       const pending = await q<{ type: string; expires_at: Date | null }>('select type, expires_at from driver_documents where driver_id = $1 for update', [driverId]);
@@ -214,6 +216,7 @@ export class DriversService {
       if (invalid) throw conflict('DOCUMENT_NOT_VALID', `Cannot verify: ${invalid.replace('_', ' ')} is missing or expired.`);
       const res = await q('update driver_documents set status = \'verified\', verified_by = $2, verified_at = now() where driver_id = $1 and status <> \'verified\'', [driverId, admin.userId]);
       await q("update drivers set status = 'verified', updated_at = now() where user_id = $1 and status <> 'deactivated'", [driverId]);
+      await this.audit.write(q, { actor: admin, action: 'driver.verify', subjectType: 'driver', subjectId: driverId, detail: { documentsVerified: res.rowCount ?? 0 } });
       return { status: 'verified', verified: res.rowCount ?? 0 };
     });
   }

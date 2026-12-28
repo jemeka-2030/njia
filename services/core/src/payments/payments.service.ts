@@ -11,8 +11,11 @@ import type { Db } from '../db/db.js';
 
 import { TripsService } from '../trips/trips.service.js';
 import { PaymentProvider } from './payment.provider.js';
+import { PayoutsService } from './payouts.service.js';
 
 export const WebhookSchema = z.object({
+  /** Which provider flow the callback settles: a passenger collection or a driver payout. */
+  kind: z.enum(['collection', 'payout']).default('collection'),
   providerTransactionId: z.string().min(6),
   status: z.enum(['SUCCESS', 'FAILED']),
   failureReason: z.string().max(200).optional(),
@@ -46,6 +49,7 @@ export class PaymentsService {
     @Inject(DB) private readonly db: Db,
     private readonly provider: PaymentProvider,
     private readonly trips: TripsService,
+    private readonly payouts: PayoutsService,
     private readonly config: ConfigService,
   ) {}
 
@@ -93,10 +97,18 @@ export class PaymentsService {
   async handleWebhook(provider: string, rawBody: Buffer, signature: string | undefined): Promise<Record<string, unknown>> {
     if (provider !== this.provider.name) throw notFound('Payment provider');
     if (!this.verifySignature(rawBody, signature)) throw unauthorized('BAD_SIGNATURE', 'Invalid webhook signature.');
-    const parsed = WebhookSchema.safeParse(JSON.parse(rawBody.toString('utf8')));
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      // A correctly signed body that is not JSON is a provider bug, not ours — say so plainly.
+      throw badRequest('VALIDATION', 'Malformed callback.');
+    }
+    const parsed = WebhookSchema.safeParse(body);
     if (!parsed.success) throw badRequest('VALIDATION', 'Malformed callback.');
-    const { providerTransactionId, status } = parsed.data;
+    const { kind, providerTransactionId, status } = parsed.data;
     await this.db.query('insert into payment_events (provider, provider_transaction_id, status, payload) values ($1, $2, $3, $4::jsonb)', [provider, providerTransactionId, status, rawBody.toString('utf8')]);
+    if (kind === 'payout') return this.payouts.settleCallback(providerTransactionId, status, parsed.data.failureReason);
     return this.db.tx(async (q) => {
       const intent = (await q<IntentRow>('select * from payment_intents where provider_transaction_id = $1 for update', [providerTransactionId])).rows[0];
       if (!intent) throw notFound('Payment');

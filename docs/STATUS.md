@@ -8,11 +8,12 @@ _Honest inventory: what exists, what is verified, what is not. Updated 2026-12-2
 |---|---|---|
 | `packages/design-tokens` | Wayline colour/type/space/motion tokens; four time-of-day moods; CSS + Dart generators; also styles the core's status page | 42 tests: WCAG AA contrast for every mood, motion ≤ 250 ms, touch-target minimums, generator output equals the committed Dart — in the package **and** as shipped in the Flutter kit |
 | `packages/domain` | Pure business rules: money, itemised fares, fingerprinted quotes, fare-change explanation, trip state machine, pickup PIN, eligibility, fair-queue ranking, offer chain, rest guard, double-entry ledger | 151 tests |
-| `services/core` | NestJS 12 ESM API over PostgreSQL: OTP auth, rotating refresh tokens, drivers, GPS ingest, pricing, trips, dispatch, payments, ledger, real-time, outbox, a status page at `/` | 47 tests against a real embedded **PostgreSQL 18.7** |
+| `packages/contracts` | The OpenAPI 3.1 document (33 routes) and the event schemas for the three outbox topics | 11 tests: every $ref resolves, every component is reachable, no dead weight — and the zod event schemas are proven structurally equal to the JSON Schemas published in the document |
+| `services/core` | NestJS 12 ESM API over PostgreSQL: OTP auth, rotating refresh tokens, drivers, GPS ingest, pricing, trips, dispatch, payments, ledger, refunds, payouts, real-time, outbox, rate limiting, audit log, a status page at `/` and the contract at `/v1/openapi.json` | 61 tests against a real embedded **PostgreSQL 18.7** |
 | `packages/ui_kit` (Flutter 3.50.4) | Wayline themes built from generated tokens: one palette per mood, `Ribbon`, `formatKes` | 15 tests: every mood meets WCAG AA on its surfaces in Dart too; each colour role is wired to its token; the ribbon announces its progress to screen readers and refuses a progress outside 0–1 |
 | `apps/passenger`, `apps/driver` | Minimal themed screens ("Wapi?", take-home dashboard) | 4 + 3 tests: colours follow the mood of the hour, and the layout survives a 360 dp phone at double text size |
 
-Total: **240 Node tests and 22 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI.
+Total: **265 Node tests and 22 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI.
 
 ### What the core tests prove (not just exercise)
 
@@ -29,6 +30,11 @@ Total: **240 Node tests and 22 Flutter tests**, all green locally with the same 
 - The status page lists **exactly the routes the build serves** (read from the controllers), and in production it publishes none of them and never the development code.
 - `services/core/.env` is loaded for local runs and **never overrides the real environment** — checked in a real child process, not Jest's sandbox.
 - **Real-time clients are refused at the handshake.** Without a valid access token, or with a forged one, a socket never connects; the default namespace is refused too. Nest's `handleConnection` alone would not have held back a client's messages.
+- **Every route is rate limited** — per user when signed in, per client address when not, with a stricter bucket for sign-in and a separate one for provider webhooks; probes (`/healthz`, `/readyz`) are never throttled. A refused request gets `429` with a `Retry-After`, and the counter resets when the window passes.
+- **Every privileged action is an immutable audit record**: driver verification, refunds and payouts all write to `audit_log` inside the transaction that does the action — and UPDATE/DELETE on the table are refused by triggers, like the ledger.
+- **A refund takes the money back honestly**: only a paid M-Pesa trip can be refunded, with a reason; the driver net and the platform fee are taken back, what the passenger is owed is credited, the trial balance returns to zero, the event stream tells the passenger, and a second refund is refused.
+- **A payout moves no money until a signed callback says so.** The request is pending and the wallet is unchanged; the callback (with `kind: payout`) posts the ledger; a duplicate callback changes nothing twice; overpaying what the driver is owed is refused; a failed callback leaves the wallet untouched and is audited.
+- **The contract cannot lie**: `GET /v1/openapi.json` serves `packages/contracts`, and a core test compares the document's route table with the routes the controllers actually register (the same introspection the status page uses). The outbox payloads the real flows produce are validated against the published event schemas.
 - `npm run dev` compiles and restarts. It used to run through tsx, which cannot boot the service at all (no decorator metadata for injection) — that had never been run until now.
 
 ### What the Flutter tests and a rendered check prove
@@ -47,11 +53,10 @@ Total: **240 Node tests and 22 Flutter tests**, all green locally with the same 
 
 ## Not built yet
 
-- `apps/console`, `apps/portal` (Next.js) — empty directories.
-- `packages/contracts` — OpenAPI 3.1 + JSON Schema for events (Phase 1).
-- Real adapters: **Daraja (M-Pesa)**, a real **SMS** provider, a real **maps** provider. Everything runs on deterministic mocks behind interfaces.
-- Admin/operations features beyond driver verification: incidents/SOS, support, Fare Studio UI, payouts and refunds endpoints (ledger primitives exist in the domain), corporate portal.
-- File storage for documents (only metadata is stored), API rate limiting, an audit-log table for privileged actions, OpenAPI docs endpoint.
+- `apps/console`, `apps/portal` (Next.js) — the directories exist with READMEs pointing at their phases; the apps themselves are Phase 9 and Phase 10 work.
+- Real adapters: **Daraja (M-Pesa)**, a real **SMS** provider, a real **maps** provider. Everything runs on deterministic mocks behind interfaces — including payouts: the ledger records the money the day a real B2C adapter confirms it.
+- Admin/operations features beyond driver verification, refunds and payouts: incidents/SOS, support, Fare Studio UI, corporate portal.
+- File storage for documents (only metadata is stored).
 - **Fonts**: the tokens name Plus Jakarta Sans and Bricolage Grotesque, but no font files are bundled; the themes do not set a typeface, so apps fall back to the platform default until the design-system phase adds them.
 
 ## Known limitations to fix before any pilot
@@ -63,3 +68,6 @@ Total: **240 Node tests and 22 Flutter tests**, all green locally with the same 
 5. API error messages are English only; Kiswahili copy arrives with localisation in the apps.
 6. M-Pesa payment is initiated **after** completion for the final amount; pre-authorisation and partial captures are not modelled.
 7. The Flutter screens are **scaffolds**, not product screens: placeholder map boxes, an illustrative earnings figure, no booking or trip flow.
+8. **Rate limiting is per process** (in-memory fixed windows). One instance protects itself; a multi-instance deployment needs the Redis-backed limiter planned for Phase 11 hardening.
+9. A **refund after the driver was already paid out** drives that driver's payable negative — the driver owes the platform the net back. Correct as accounting, but the console (Phase 9) should show it as a driver debt, and the payout risk checks should account for it.
+10. The money desk has **no two-step approval** above a threshold yet (the console's refund modal, Phase 9) — today a single admin or finance token settles it, and only the audit log records who.

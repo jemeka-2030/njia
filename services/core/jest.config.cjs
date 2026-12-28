@@ -8,6 +8,7 @@ module.exports = {
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
     '^@njia/domain$': '<rootDir>/../../packages/domain/src/index.ts',
+    '^@njia/contracts$': '<rootDir>/../../packages/contracts/src/index.ts',
   },
   globalSetup: '<rootDir>/test/global-setup.ts',
   globalTeardown: '<rootDir>/test/global-teardown.ts',

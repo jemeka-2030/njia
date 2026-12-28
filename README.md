@@ -12,7 +12,7 @@ Njia is a Nairobi-first ride-hailing platform with its own identity: no cloned s
 | Business & fleet portal | `apps/portal` (not started) | Next.js |
 | Platform core | `services/core` | NestJS 12 (ESM) + TypeScript, PostgreSQL |
 
-Supporting packages: `packages/domain` (pure business rules), `packages/design-tokens` (the "Wayline" design system source of truth), `packages/ui_kit` (Flutter themes and widgets from those tokens). `packages/contracts` (OpenAPI + event schemas) is planned.
+Supporting packages: `packages/domain` (pure business rules), `packages/design-tokens` (the "Wayline" design system source of truth), `packages/ui_kit` (Flutter themes and widgets from those tokens), `packages/contracts` (the OpenAPI 3.1 document and the event schemas — served at `GET /v1/openapi.json` and proven equal to the routes the build serves).
 
 ## Start here
 
@@ -23,13 +23,13 @@ Supporting packages: `packages/domain` (pure business rules), `packages/design-t
 
 ## Status
 
-See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`) and the platform core (`services/core`) exist and are verified by **240 automated tests**, the core ones against a real PostgreSQL. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`), the API contract (`packages/contracts`) and the platform core (`services/core`) exist and are verified by **265 automated tests**, the core ones against a real PostgreSQL. The core enforces API rate limiting, writes every privileged action to an append-only audit log, and carries the money desk: refunds and driver payouts, settled only on signed provider callbacks. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
 
 ## Quick start
 
 ```bash
 npm ci
-npm run build && npm test        # tokens · domain · core
+npm run build && npm test        # tokens · domain · contracts · core
 npm run test:flutter            # ui_kit · passenger · driver (needs Flutter 3.50.4)
 cp services/core/.env.example services/core/.env       # set DATABASE_URL, JWT_SECRET, PAYMENT_WEBHOOK_SECRET
 docker compose -f infra/docker-compose.yml up --build   # Postgres + API on :4000

@@ -1,5 +1,6 @@
 import { Controller, Get, Header, Inject, Logger } from '@nestjs/common';
 import { DiscoveryService, Reflector } from '@nestjs/core';
+import { openApiDocument } from '@njia/contracts';
 import { Public } from '../common/auth.decorators.js';
 import { ConfigService } from '../config/env.js';
 import { DB } from '../db/db.js';
@@ -38,6 +39,13 @@ export class HealthController {
   @Get('healthz')
   live() {
     return { status: 'ok' };
+  }
+
+  /** The contract this build serves. `openapi.test.ts` proves it matches the controllers above. */
+  @Public()
+  @Get('v1/openapi.json')
+  contract() {
+    return openApiDocument;
   }
 
   @Public()

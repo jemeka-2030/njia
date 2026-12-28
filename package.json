@@ -12,7 +12,7 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace @njia/domain && npm run build --workspace @njia/design-tokens && npm run build --workspace @njia/core",
+    "build": "npm run build --workspace @njia/domain && npm run build --workspace @njia/design-tokens && npm run build --workspace @njia/contracts && npm run build --workspace @njia/core",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:domain": "npm test --workspace @njia/domain",

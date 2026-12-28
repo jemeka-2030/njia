@@ -21,6 +21,11 @@ const schema = z.object({
   DISPATCH_RADIUS_METERS: z.coerce.number().int().positive().default(6000),
   DISPATCH_MAX_CANDIDATES: z.coerce.number().int().positive().default(20),
   LOCATION_STALE_MS: z.coerce.number().int().positive().default(60_000),
+  /** In-process request rate limiting. One window for all buckets. */
+  RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(30),
+  RATE_LIMIT_WEBHOOK_MAX: z.coerce.number().int().positive().default(600),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('false'),
   LOG_LEVEL: z.string().default('log'),
 });

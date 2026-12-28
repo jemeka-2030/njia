@@ -1,0 +1,23 @@
+{
+  "name": "@njia/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Njia API contract: the OpenAPI 3.1 document and the outbox event schemas. Tested against the real controllers, so the code and the contract cannot drift apart.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test": "NODE_OPTIONS='--experimental-vm-modules --disable-warning=ExperimentalWarning' jest"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -34,6 +34,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (exception instanceof AppError) {
       status = exception.status;
       body = { error: { code: exception.code, message: exception.message, details: exception.details } };
+      for (const [key, value] of Object.entries(exception.headers ?? {})) res.setHeader(key, value);
     } else if (exception instanceof ZodError) {
       status = 400;
       body = { error: { code: 'VALIDATION', message: exception.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') } };
