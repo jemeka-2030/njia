@@ -7,5 +7,6 @@ export {
   tripEventSchema,
   tripLocationSchema,
   dispatchDecisionSchema,
+  incidentEventSchema,
 } from './events.js';
 export type { EventTopic } from './events.js';

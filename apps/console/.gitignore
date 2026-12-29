@@ -1,0 +1,13 @@
+# build output
+.next/
+out/
+
+# dependencies
+node_modules/
+
+# local env (the example is committed)
+.env.local
+.env*.local
+
+# misc
+*.tsbuildinfo

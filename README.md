@@ -8,7 +8,7 @@ Njia is a Nairobi-first ride-hailing platform with its own identity: no cloned s
 |---|---|---|
 | Passenger app | `apps/passenger` | Flutter (Android first) |
 | Driver app | `apps/driver` | Flutter |
-| Operations console | `apps/console` (not started) | Next.js |
+| Operations console | `apps/console` | Next.js 15, styled by the Wayline tokens |
 | Business & fleet portal | `apps/portal` (not started) | Next.js |
 | Platform core | `services/core` | NestJS 12 (ESM) + TypeScript, PostgreSQL |
 
@@ -23,7 +23,7 @@ Supporting packages: `packages/domain` (pure business rules), `packages/design-t
 
 ## Status
 
-See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`), the API contract (`packages/contracts`) and the platform core (`services/core`) exist and are verified by **265 automated tests**, the core ones against a real PostgreSQL. The core enforces API rate limiting, writes every privileged action to an append-only audit log, and carries the money desk: refunds and driver payouts, settled only on signed provider callbacks. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins, plus a rendered check of every mood. What is not built yet: the web console and portal, real payment/SMS/maps adapters, and on-device runs.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`), the API contract (`packages/contracts`) and the platform core (`services/core`) exist and are verified by **274 automated tests**, the core ones against a real PostgreSQL. The core enforces API rate limiting, writes every privileged action to an append-only audit log, carries the money desk (refunds and driver payouts, settled only on signed provider callbacks) and the safety backbone: passenger SOS with frozen trip snapshots, an SLA'd incident queue and the staff read endpoints. The operations console (live wall, incident room, driver desk, money desk, audit viewer) is built and was driven in a real browser against the running core. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins. Not built yet: the fleet portal, real payment/SMS/maps adapters, a map in the console, and on-device runs.
 
 ## Quick start
 

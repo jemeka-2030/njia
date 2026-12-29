@@ -26,6 +26,8 @@ const schema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(30),
   RATE_LIMIT_WEBHOOK_MAX: z.coerce.number().int().positive().default(600),
+  /** First-response target for a safety incident, in seconds. */
+  INCIDENT_SLA_SECONDS: z.coerce.number().int().positive().default(60),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('false'),
   LOG_LEVEL: z.string().default('log'),
 });

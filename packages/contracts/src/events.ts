@@ -72,10 +72,26 @@ export const dispatchDecisionSchema = z.object({
   offered: z.array(z.object({ driverId: z.string(), reasons: z.array(z.enum(['closest', 'waited_longest', 'high_acceptance', 'quality_tags'])) })),
 });
 
+/**
+ * Safety incidents. The actor is whoever acted: a passenger opens an SOS,
+ * staff (support/safety/admin) acknowledge and resolve — so the role is a
+ * plain string here, wider than the domain's in-trip Actor.
+ */
+export const incidentEventSchema = z.object({
+  type: z.enum(['incident.opened', 'incident.acknowledged', 'incident.resolved']),
+  incidentId: z.string(),
+  tripId: z.string(),
+  status: z.enum(['open', 'acknowledged', 'resolved']),
+  actor: z.object({ role: z.string(), userId: z.string() }),
+  at: z.string(),
+  data: z.record(z.string(), z.unknown()),
+});
+
 export const eventSchemas = {
   'trip.event': tripEventSchema,
   'trip.location': tripLocationSchema,
   'dispatch.decision': dispatchDecisionSchema,
+  'incident.event': incidentEventSchema,
 } as const;
 
 export type EventTopic = keyof typeof eventSchemas;
@@ -121,6 +137,20 @@ export const eventJsonSchemas: Record<EventTopic, Record<string, unknown>> = {
       eligible: { type: 'integer', minimum: 0 },
       excluded: { type: 'array', items: { type: 'object', required: ['driverId', 'reason'], properties: { driverId: { type: 'string' }, reason: { type: 'string' } }, additionalProperties: false } },
       offered: { type: 'array', items: { type: 'object', required: ['driverId', 'reasons'], properties: { driverId: { type: 'string' }, reasons: { type: 'array', items: { type: 'string', enum: ['closest', 'waited_longest', 'high_acceptance', 'quality_tags'] } } }, additionalProperties: false } },
+    },
+    additionalProperties: false,
+  },
+  'incident.event': {
+    type: 'object',
+    required: ['type', 'incidentId', 'tripId', 'status', 'actor', 'at', 'data'],
+    properties: {
+      type: { type: 'string', enum: ['incident.opened', 'incident.acknowledged', 'incident.resolved'] },
+      incidentId: { type: 'string' },
+      tripId: { type: 'string' },
+      status: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] },
+      actor: { type: 'object', required: ['role', 'userId'], properties: { role: { type: 'string' }, userId: { type: 'string' } }, additionalProperties: false },
+      at: { type: 'string' },
+      data: { type: 'object', additionalProperties: true },
     },
     additionalProperties: false,
   },

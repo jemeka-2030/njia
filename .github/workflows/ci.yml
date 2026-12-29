@@ -55,6 +55,24 @@ jobs:
       - name: The committed Dart file must equal the freshly generated one
         run: diff -u packages/ui_kit/lib/src/wayline_tokens.dart packages/design-tokens/dist/dart/wayline_tokens.dart
 
+  console:
+    name: console (Next.js build + typecheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Wayline tokens (the console is styled by the generated CSS)
+        run: npm run build --workspace @njia/design-tokens
+      - name: Typecheck
+        run: npm run typecheck --workspace @njia/console
+      - name: Build
+        run: npm run build --workspace @njia/console
+
   flutter:
     name: Flutter (ui_kit · passenger · driver)
     runs-on: ubuntu-latest

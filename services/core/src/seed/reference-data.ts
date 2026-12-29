@@ -1,5 +1,6 @@
 import { sampleRule } from '@njia/domain';
 import type { Db } from '../db/db.js';
+import { newId } from '../common/ids.js';
 
 /**
  * Reference data for development, tests and the staging seed.
@@ -53,4 +54,16 @@ export async function seedReferenceData(db: Db): Promise<{ fareRules: number; zo
     STAGES.flat(),
   );
   return { fareRules, zones: zones.rowCount ?? 0, stages: stages.rowCount ?? 0 };
+}
+
+/**
+ * A demo staff account for the console, so an operator can sign in with the
+ * development OTP code. Never created in production: staff accounts there are
+ * provisioned deliberately, never by a seed.
+ */
+export async function seedDemoStaff(db: Db): Promise<{ adminPhone: string | null }> {
+  if (process.env.NODE_ENV === 'production') return { adminPhone: null };
+  const phone = process.env.STAFF_DEMO_PHONE ?? '+254700000001';
+  await db.query("insert into users (id, phone, role) values ($1, $2, 'admin') on conflict (phone) do update set role = 'admin'", [newId('user'), phone]);
+  return { adminPhone: phone };
 }

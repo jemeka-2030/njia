@@ -15,7 +15,8 @@
 npm ci
 npm run build        # domain → design-tokens → contracts → core
 npm run typecheck
-npm test             # tokens (42) · domain (151) · contracts (11) · core (61, real Postgres)
+npm test             # tokens (42) · domain (151) · contracts (11) · core (70, real Postgres)
+npm run build --workspace @njia/console   # the operations console
 npm run test:flutter # ui_kit (15) · passenger (4) · driver (3): format check, analyze, tests
 ```
 
@@ -78,6 +79,8 @@ Everything is validated at boot (`src/config/env.ts`); the process refuses to st
 | `LOCATION_STALE_MS` | GPS older than this is treated as absent (60 s). |
 | `RATE_LIMIT_WINDOW_SECONDS` | One fixed window for all buckets (60 s). |
 | `RATE_LIMIT_MAX` / `RATE_LIMIT_AUTH_MAX` / `RATE_LIMIT_WEBHOOK_MAX` | Requests allowed per window: any route / sign-in routes / provider webhooks (600 / 30 / 600). Counts are per user when signed in, per client address when not; in-process, so per instance. `/healthz` and `/readyz` are never throttled. |
+| `INCIDENT_SLA_SECONDS` | First-response target for an SOS (60 s). The console's incident room runs this clock. |
+| `STAFF_DEMO_PHONE` | The demo console admin phone the seed creates outside production (default `+254700000001`). Never seeded in production. |
 
 Never commit `.env`. Production needs a real SMS provider adapter before launch; today codes are logged by the `console` provider.
 
@@ -89,10 +92,11 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Driver | `GET /driver/me`, `POST /driver/availability`, `POST /driver/locations`, `POST /driver/documents`, `GET /driver/offer` |
 | Offers | `POST /offers/:offerId/accept`, `POST /offers/:offerId/decline` |
 | Pricing | `POST /quotes`, `GET /fare-rules/active` |
-| Trips (passenger) | `POST /trips`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay` |
+| Trips (passenger) | `POST /trips`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay`, `POST /trips/:id/sos` |
 | Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
-| Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts` (admin · finance) |
-| Admin | `POST /admin/drivers/:id/verify` |
+| Incidents | `GET /incidents`, `POST /incidents/:id/acknowledge`, `POST /incidents/:id/resolve` (support · safety · admin) |
+| Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts`, `GET /admin/payouts`, `GET /admin/ledger` (admin · finance) |
+| Admin | `POST /admin/drivers/:id/verify`, `GET /admin/trips` (live wall), `GET /admin/drivers`, `GET /admin/audit` |
 | Webhooks | `POST /webhooks/payments/:provider` (signed; `kind` = `collection` \| `payout`) |
 | Contract | `GET /v1/openapi.json` — the OpenAPI 3.1 document from `packages/contracts`, proven equal to the routes the build serves |
 | Real-time | Socket.IO namespace `/rt`, auth `{ token }` — without a valid access token the socket is **refused at the handshake** and never connects; the default namespace is refused too. Then `trip:subscribe { tripId }` → `trip:event` |
@@ -103,6 +107,27 @@ Errors always look like `{ status, error: { code, message, details? } }`. A rate
 
 - **Refunds** (`POST /admin/refunds`, body `{ tripId, reason }`): M-Pesa trips only, only when `payment_state` is `paid`. Takes back the driver net and the platform fee, credits what the passenger is owed via the provider clearing account, sets the trip `refunded`, and writes an audit-log entry. A real provider adapter moves the actual money later; the ledger records the liability immediately. Cash trips are refunded out of band — the driver holds the money.
 - **Payouts** (`POST /admin/payouts`, body `{ driverId, amountMinor? }`): the amount defaults to everything the driver is owed (payable minus cash held). The payout is `pending` and moves no money until a **signed** provider callback with `"kind":"payout"` confirms it; only then is the ledger posted. Overpaying what is due is refused, and every step is in the audit log.
+
+### Safety incidents
+
+- **SOS** (`POST /trips/:id/sos`, the trip's passenger): freezes a trip snapshot — passenger and driver phones, vehicle, last known location — into an incident. Repeated taps join the open alert (one live incident per trip). Only a live trip can raise one.
+- **The queue** (`GET /v1/incidents`): live alerts first, oldest first, with the SLA clock (`INCIDENT_SLA_SECONDS`, default 60 s) and a breach flag. `acknowledge` records the first response; `resolve` closes with an honest code (`RESOLVED_SAFELY`, `FALSE_ALARM`, `ESCALATED_EMERGENCY`, `PASSENGER_UNREACHABLE`, `DRIVER_UNREACHABLE`) and notes. Both are staff-only and audited.
+
+## The operations console
+
+```bash
+# with the core already running on :4000 (see above)
+npm run build --workspace @njia/design-tokens     # the console is styled by the generated Wayline CSS
+npm run dev --workspace @njia/console              # http://localhost:5173
+```
+
+Sign in with a provisioned staff phone and the OTP flow (in development: the
+demo admin `+254700000001` from `npm run seed`, code from the core's status
+page). The desks — live wall, incident room, driver desk, money desk, audit —
+show only what the role may read, and the core enforces the same matrix on
+every request. `NEXT_PUBLIC_CORE_URL` points it at the core (baked at build
+time; `.env.example` shows how). Details and what is still missing:
+`apps/console/README.md`.
 
 ### Simulating an M-Pesa callback in development
 

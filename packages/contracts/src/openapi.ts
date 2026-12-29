@@ -435,6 +435,123 @@ export const openApiDocument = {
         },
       },
     },
+    '/v1/trips/{tripId}/sos': {
+      post: {
+        summary: 'The passenger raises an SOS',
+        description: 'Freezes a snapshot of the live trip — who is in the car, the vehicle, the last known location — into a safety incident. Repeated taps join the open alert.',
+        'x-njia-access': 'passenger',
+        security: [{ bearerAuth: [] }],
+        parameters: [tripIdParam],
+        responses: {
+          201: okJson('The incident.', ref('Incident')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/incidents': {
+      get: {
+        summary: 'The Incident room queue',
+        description: 'Live incidents first, the oldest and most-breached alert on top, with the SLA clock.',
+        'x-njia-access': 'support · safety · admin',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] } }],
+        responses: {
+          200: okJson('The queue.', ref('IncidentQueue')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    '/v1/incidents/{incidentId}/acknowledge': {
+      post: {
+        summary: 'An operator picks the alert up',
+        description: 'Stops the first-response SLA clock. The action is audited.',
+        'x-njia-access': 'support · safety · admin',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'incidentId', in: 'path', required: true, schema: { type: 'string', pattern: '^inc_[a-z0-9]{6,24}$' } }],
+        responses: {
+          200: okJson('The acknowledged incident.', ref('Incident')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/incidents/{incidentId}/resolve': {
+      post: {
+        summary: 'Close the alert with an honest code',
+        description: 'Resolution codes keep the safety record usable. The action is audited.',
+        'x-njia-access': 'support · safety · admin',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'incidentId', in: 'path', required: true, schema: { type: 'string', pattern: '^inc_[a-z0-9]{6,24}$' } }],
+        requestBody: jsonBody(ref('IncidentResolve')),
+        responses: {
+          200: okJson('The resolved incident.', ref('Incident')),
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/trips': {
+      get: {
+        summary: 'The Live wall: trips still in flight',
+        'x-njia-access': 'support · safety · admin · finance',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Live trips.', ref('LiveWall')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/drivers': {
+      get: {
+        summary: 'The driver desk',
+        'x-njia-access': 'support · admin',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Drivers, pending verification on top.', ref('DriverDesk')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/audit': {
+      get: {
+        summary: 'The audit log viewer',
+        description: 'Every privileged action, newest first. Page backwards with `before` (the last id of the page you have).',
+        'x-njia-access': 'admin',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } },
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          200: okJson('Audit entries.', ref('AuditPage')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/ledger': {
+      get: {
+        summary: 'The ledger, as the money desk sees it',
+        'x-njia-access': 'admin · finance',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Accounts and the trial balance.', ref('LedgerView')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
     '/v1/trips/{tripId}/pay': {
       post: {
         summary: 'Start an M-Pesa collection for a completed trip',
@@ -486,6 +603,16 @@ export const openApiDocument = {
       },
     },
     '/v1/admin/payouts': {
+      get: {
+        summary: 'The payout queue, pending first',
+        'x-njia-access': 'admin · finance',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Payouts, pending first.', ref('PayoutQueue')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
       post: {
         summary: 'Start a driver payout',
         description: 'Pays out what the platform owes the driver, net of cash they hold. The money only leaves on the provider callback. Audited.',
@@ -935,6 +1062,209 @@ export const openApiDocument = {
           amountMinor: { type: 'integer' },
           currency: { type: 'string' },
           status: { type: 'string', enum: ['pending'] },
+        },
+      },
+      IncidentSnapshot: {
+        type: 'object',
+        description: 'Evidence frozen at the moment of the alert — not a live view.',
+        required: ['trip', 'passenger'],
+        properties: {
+          trip: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              status: { type: 'string' },
+              tripClass: { type: 'string' },
+              pickup: ref('Place'),
+              destination: ref('Place'),
+              paymentMethod: { type: 'string' },
+              quotedMinor: { type: 'integer' },
+            },
+          },
+          passenger: { type: 'object', properties: { id: { type: 'string' }, phone: { type: ['string', 'null'] } } },
+          driver: {
+            type: ['object', 'null'],
+            properties: {
+              id: { type: 'string' },
+              phone: { type: ['string', 'null'] },
+              plate: { type: ['string', 'null'] },
+              vehicleModel: { type: ['string', 'null'] },
+              lastLocation: { type: ['object', 'null'], properties: { lat: { type: 'number' }, lng: { type: 'number' }, at: { type: 'string' } } },
+            },
+          },
+        },
+      },
+      Incident: {
+        type: 'object',
+        required: ['incidentId', 'tripId', 'passengerId', 'driverId', 'status', 'trigger', 'snapshot', 'openedAt', 'firstResponseAt', 'acknowledgedBy', 'resolvedAt', 'resolutionCode', 'notes', 'resolvedBy', 'secondsOpen', 'slaSeconds', 'slaBreached'],
+        properties: {
+          incidentId: { type: 'string' },
+          tripId: { type: 'string' },
+          passengerId: { type: 'string' },
+          driverId: { type: ['string', 'null'] },
+          status: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] },
+          trigger: { type: 'string', enum: ['passenger_sos', 'sms_fallback', 'console'] },
+          snapshot: ref('IncidentSnapshot'),
+          openedAt: { type: 'string' },
+          firstResponseAt: { type: ['string', 'null'] },
+          acknowledgedBy: { type: ['string', 'null'] },
+          resolvedAt: { type: ['string', 'null'] },
+          resolutionCode: { type: ['string', 'null'], enum: ['RESOLVED_SAFELY', 'FALSE_ALARM', 'ESCALATED_EMERGENCY', 'PASSENGER_UNREACHABLE', 'DRIVER_UNREACHABLE', null] },
+          notes: { type: ['string', 'null'] },
+          resolvedBy: { type: ['string', 'null'] },
+          secondsOpen: { type: 'integer' },
+          slaSeconds: { type: 'integer' },
+          slaBreached: { type: 'boolean' },
+        },
+      },
+      IncidentQueue: {
+        type: 'object',
+        required: ['slaSeconds', 'liveCount', 'incidents'],
+        properties: {
+          slaSeconds: { type: 'integer' },
+          liveCount: { type: 'integer' },
+          incidents: { type: 'array', items: ref('Incident') },
+        },
+      },
+      IncidentResolve: {
+        type: 'object',
+        required: ['code'],
+        properties: {
+          code: { type: 'string', enum: ['RESOLVED_SAFELY', 'FALSE_ALARM', 'ESCALATED_EMERGENCY', 'PASSENGER_UNREACHABLE', 'DRIVER_UNREACHABLE'] },
+          notes: { type: 'string', maxLength: 2000 },
+        },
+      },
+      LiveWall: {
+        type: 'object',
+        required: ['count', 'trips'],
+        properties: {
+          count: { type: 'integer' },
+          trips: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'status', 'trip_class', 'payment_state', 'pickup', 'destination', 'created_at', 'updated_at', 'passenger_phone'],
+              properties: {
+                id: { type: 'string' },
+                status: { type: 'string' },
+                trip_class: { type: 'string' },
+                payment_state: { type: 'string' },
+                pickup: ref('Place'),
+                destination: ref('Place'),
+                created_at: { type: 'string' },
+                updated_at: { type: 'string' },
+                passenger_phone: { type: 'string' },
+                driver_id: { type: ['string', 'null'] },
+                plate: { type: ['string', 'null'] },
+                driver_lat: { type: ['number', 'null'] },
+                driver_lng: { type: ['number', 'null'] },
+                driver_location_at: { type: ['string', 'null'] },
+              },
+            },
+          },
+        },
+      },
+      DriverDesk: {
+        type: 'object',
+        required: ['count', 'drivers'],
+        properties: {
+          count: { type: 'integer' },
+          drivers: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['user_id', 'phone', 'status', 'online', 'pending_documents', 'updated_at'],
+              properties: {
+                user_id: { type: 'string' },
+                phone: { type: 'string' },
+                status: { type: 'string' },
+                online: { type: 'boolean' },
+                active_trip_id: { type: ['string', 'null'] },
+                plate: { type: ['string', 'null'] },
+                vehicle_model: { type: ['string', 'null'] },
+                vehicle_classes: { type: 'array', items: { type: 'string' } },
+                lat: { type: ['number', 'null'] },
+                lng: { type: ['number', 'null'] },
+                location_at: { type: ['string', 'null'] },
+                rest_locked_until: { type: ['string', 'null'] },
+                updated_at: { type: 'string' },
+                pending_documents: { type: 'integer' },
+              },
+            },
+          },
+        },
+      },
+      AuditPage: {
+        type: 'object',
+        required: ['entries', 'nextBefore'],
+        properties: {
+          entries: { type: 'array', items: ref('AuditEntry') },
+          nextBefore: { type: ['integer', 'null'], description: 'The id of the last entry on this page; pass as `before` for the next page.' },
+        },
+      },
+      AuditEntry: {
+        type: 'object',
+        required: ['id', 'at', 'action', 'subject_type', 'subject_id', 'detail'],
+        properties: {
+          id: { type: 'integer' },
+          at: { type: 'string' },
+          actor_id: { type: ['string', 'null'] },
+          actor_role: { type: ['string', 'null'] },
+          action: { type: 'string', description: 'Dotted and greppable: driver.verify, trip.refund, payout.initiate, incident.acknowledge…' },
+          subject_type: { type: 'string' },
+          subject_id: { type: 'string' },
+          detail: { type: 'object' },
+        },
+      },
+      PayoutQueue: {
+        type: 'object',
+        required: ['count', 'payouts'],
+        properties: {
+          count: { type: 'integer' },
+          payouts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'driver_id', 'driver_phone', 'amount_minor', 'currency', 'status', 'provider', 'created_at', 'updated_at', 'initiated_by_phone'],
+              properties: {
+                id: { type: 'string' },
+                driver_id: { type: 'string' },
+                driver_phone: { type: 'string' },
+                amount_minor: { type: 'integer' },
+                currency: { type: 'string' },
+                status: { type: 'string', enum: ['pending', 'paid', 'failed'] },
+                provider: { type: 'string' },
+                provider_transaction_id: { type: ['string', 'null'] },
+                failure_reason: { type: ['string', 'null'] },
+                created_at: { type: 'string' },
+                updated_at: { type: 'string' },
+                initiated_by_phone: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      LedgerView: {
+        type: 'object',
+        required: ['currency', 'accounts', 'trialBalanceMinor', 'balanced'],
+        properties: {
+          currency: { type: 'string' },
+          accounts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['account', 'debitMinor', 'creditMinor', 'netMinor', 'lines'],
+              properties: {
+                account: { type: 'string' },
+                debitMinor: { type: 'integer' },
+                creditMinor: { type: 'integer' },
+                netMinor: { type: 'integer' },
+                lines: { type: 'integer' },
+              },
+            },
+          },
+          trialBalanceMinor: { type: 'integer' },
+          balanced: { type: 'boolean' },
         },
       },
     },

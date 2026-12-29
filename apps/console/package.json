@@ -1,0 +1,24 @@
+{
+  "name": "@njia/console",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Njia operations console — the staff surfaces (live wall, incident room, driver desk, money desk, audit viewer) over the platform core.",
+  "scripts": {
+    "dev": "next dev -p 5173",
+    "build": "next build",
+    "start": "next start -p 5173",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@njia/design-tokens": "*",
+    "next": "^15.5.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.9.3"
+  }
+}

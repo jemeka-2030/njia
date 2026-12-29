@@ -16,7 +16,7 @@ describe('the OpenAPI document', () => {
       expect(ops.length).toBeGreaterThan(0);
       for (const [method, op] of ops) {
         if (typeof op!.summary !== 'string' || op!.summary.length === 0) throw new Error(`${method} ${path} has no summary`);
-        expect(op!['x-njia-access']).toMatch(/^(public|token|passenger|driver|admin( · finance)?|admin · finance)$/);
+        expect(op!['x-njia-access']).toMatch(/^(public|token|[a-z]+( · [a-z]+)*)$/);
         expect(Object.keys(op!.responses).length).toBeGreaterThan(0);
         for (const code of Object.keys(op!.responses)) expect(Number(code)).toBeGreaterThanOrEqual(200);
       }

@@ -16,9 +16,11 @@ import { TripsModule } from './trips/trips.module.js';
 import { DispatchModule } from './dispatch/dispatch.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
+import { IncidentsModule } from './incidents/incidents.module.js';
+import { AdminModule } from './admin/admin.module.js';
 
 @Module({
-  imports: [CommonModule, ConfigModule, DatabaseModule, OutboxModule, LedgerModule, HealthModule, AuthModule, DriversModule, PricingModule, TripsModule, DispatchModule, PaymentsModule, RealtimeModule],
+  imports: [CommonModule, ConfigModule, DatabaseModule, OutboxModule, LedgerModule, HealthModule, AuthModule, DriversModule, PricingModule, TripsModule, DispatchModule, PaymentsModule, RealtimeModule, IncidentsModule, AdminModule],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
