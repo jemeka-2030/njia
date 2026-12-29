@@ -5,9 +5,13 @@
  * session; a 401 triggers one silent refresh-and-retry before the operator is
  * asked to sign in again. Every error leaves the core's standard envelope:
  * { error: { code, message } }.
+ *
+ * Calls are same-origin by default (`/v1/...`), proxied to the core by this
+ * app's server. Set NEXT_PUBLIC_CORE_URL only when the console is served from
+ * an origin that does not proxy the core.
  */
 
-export const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL ?? 'http://localhost:4000';
+export const CORE_URL = process.env.NEXT_PUBLIC_CORE_URL ?? '';
 
 export interface Tokens {
   accessToken: string;

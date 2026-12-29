@@ -118,15 +118,17 @@ Errors always look like `{ status, error: { code, message, details? } }`. A rate
 ```bash
 # with the core already running on :4000 (see above)
 npm run build --workspace @njia/design-tokens     # the console is styled by the generated Wayline CSS
-npm run dev --workspace @njia/console              # http://localhost:5173
+npm run dev --workspace @njia/console              # http://localhost:3000
 ```
 
 Sign in with a provisioned staff phone and the OTP flow (in development: the
 demo admin `+254700000001` from `npm run seed`, code from the core's status
-page). The desks — live wall, incident room, driver desk, money desk, audit —
-show only what the role may read, and the core enforces the same matrix on
-every request. `NEXT_PUBLIC_CORE_URL` points it at the core (baked at build
-time; `.env.example` shows how). Details and what is still missing:
+page). The console serves everything same-origin — its pages call `/v1/...`
+and its server proxies to the core (`CORE_PROXY_TARGET`, default
+`http://localhost:4000`), so there is no CORS and the browser never needs a
+second port. The desks — live wall, incident room, driver desk, money desk,
+audit — show only what the role may read, and the core enforces the same
+matrix on every request. Details and what is still missing:
 `apps/console/README.md`.
 
 ### Simulating an M-Pesa callback in development

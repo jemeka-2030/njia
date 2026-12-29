@@ -25,11 +25,14 @@ npm run db:start && npm run seed && npm run dev --workspace @njia/core
 
 # The console (Wayline tokens must be built first — the root build does it)
 npm run build --workspace @njia/design-tokens
-npm run dev --workspace @njia/console     # http://localhost:5173
+npm run dev --workspace @njia/console     # http://localhost:3000
 ```
 
-`NEXT_PUBLIC_CORE_URL` (default `http://localhost:4000`) says where the core
-is; set it in `.env.local` (see `.env.example`). It is baked at build time.
+The console serves everything same-origin: its pages call `/v1/...` and its
+server proxies those to the core (`CORE_PROXY_TARGET`, default
+`http://localhost:4000`) — no CORS, and the browser never needs a second
+port. Set `NEXT_PUBLIC_CORE_URL` only when serving the console from an origin
+that does not proxy the core; it is baked at build time.
 
 Staff sign in with a provisioned phone and the same OTP flow as everyone else
 — staff accounts are never self-registered. In development, `npm run seed`
