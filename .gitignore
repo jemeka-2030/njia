@@ -48,3 +48,4 @@ packages/*/pubspec.lock
 .vscode/*
 !.vscode/settings.json.example
 dist-test/
+.zcode-site/

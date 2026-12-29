@@ -72,9 +72,16 @@ function createPg() {
     user: USER,
     password: PASSWORD,
     persistent: true,
+    // Postgres refuses to run as root, and containers often are root:
+    // hand it a real `postgres` user when we are, and let the library
+    // create it (and own the data directory) as needed.
+    createPostgresUser: process.getuid?.() === 0,
     initdbFlags: [],
-    postgresFlags: ['-c', 'fsync=off', '-c', 'full_page_writes=off', '-c', 'max_connections=100'],
-    onLog: () => {},
+    postgresFlags: ['-c', 'fsync=off', '-c', 'full_page_writes=off', '-c', 'max_connections=20'],
+    // npm 11 blocks install scripts by default, so the platform package's
+    // postinstall (which recreates its symlinks) may never have run.
+    autoRehydrateSymlinks: true,
+    onLog: (message) => console.log(new Date().toISOString(), message),
     onError: (e) => console.error(new Date().toISOString(), e),
   });
 }
