@@ -27,6 +27,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci
+      - name: Production dependencies must carry no known high or critical advisories
+        run: npm audit --omit=dev --audit-level=high
       - name: Build (domain → tokens → contracts → core)
         run: npm run build
       - name: Typecheck

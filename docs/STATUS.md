@@ -39,6 +39,7 @@ Total: **274 Node tests and 22 Flutter tests**, all green locally with the same 
 - **An SOS is frozen evidence**: raised on a live trip by its passenger only, the snapshot carries who is in the car, the vehicle and the last known location; repeated taps join the open alert; a stranger's SOS is refused and so is one on a finished trip. The queue orders by age with the SLA clock, `acknowledge` stops the clock and is audited, `resolve` demands an honest code — and a resolve with nobody having looked first still records the first response.
 - **The console reads only what the role may see** — the live wall, driver desk, payout queue, ledger and audit viewer are each refused to the roles that do not own them (tested), and the console hides the same desks from the same roles in its navigation.
 - `npm run dev` compiles and restarts. It used to run through tsx, which cannot boot the service at all (no decorator metadata for injection) — that had never been run until now.
+- **`npm audit` is clean** — 0 known advisories, production and dev. It was not: Next.js pinned a vulnerable `postcss` (high, build-time XSS) and Jest's toolchain carried vulnerable `glob`/`minimatch` (moderate). All three are now forced to patched versions through root `overrides`; the full suite (274 tests) and the console build pass with them. CI fails on any future high/critical production advisory.
 
 ### What the Flutter tests and a rendered check prove
 
