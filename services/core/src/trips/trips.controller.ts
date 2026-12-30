@@ -9,6 +9,8 @@ import { BookTripSchema, CompleteTripSchema, TripsService } from './trips.servic
 const Id = z.string().regex(/^trip_[a-z0-9]{6,24}$/);
 const Pin = z.object({ pin: z.string().regex(/^\d{4}$/, 'Enter the 4-digit PIN') });
 const Reason = z.object({ reason: z.string().max(60).optional() });
+const Limit = z.coerce.number().int().min(1).max(50).default(20);
+const Before = z.string().datetime().optional();
 
 @Controller('v1')
 export class TripsController {
@@ -21,6 +23,17 @@ export class TripsController {
   @Get('trips/active')
   async active(@Req() req: RequestWithUser) {
     return this.trips.activeFor(req.user!);
+  }
+
+  /** The passenger's past trips, newest first — the receipt drawer. */
+  @Roles('passenger')
+  @Get('trips')
+  history(
+    @Req() req: RequestWithUser,
+    @Query('limit', new ZodPipe(Limit)) limit: number,
+    @Query('before', new ZodPipe(Before)) before?: string,
+  ) {
+    return this.trips.history(req.user!, limit, before);
   }
 
   /** Book from a quote. Returns the trip plus the pickup PIN for the passenger to show the driver. */

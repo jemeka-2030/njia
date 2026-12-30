@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:njia_api_client/njia_api_client.dart';
 import 'package:njia_ui_kit/njia_ui_kit.dart';
 
+import 'rate_sheet.dart';
+
 import '../session.dart';
 
 /// The live trip: every state the server owns, and nothing it does not.
@@ -44,6 +46,9 @@ class _TripScreenState extends State<TripScreen> {
   Timer? _poll;
   TripEvents? _events;
   final _timeline = <String>[];
+  bool _ratingChecked = false;
+  bool _canRate = false;
+  bool _rated = false;
 
   @override
   void initState() {
@@ -91,6 +96,7 @@ class _TripScreenState extends State<TripScreen> {
         _working = false;
         _error = null;
       });
+      await _checkRateable(trip);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() {
@@ -106,6 +112,44 @@ class _TripScreenState extends State<TripScreen> {
         });
       }
     }
+  }
+
+  /// Once the trip is over, ask the core whether this rider may still rate —
+  /// exactly once, however many refreshes follow.
+  Future<void> _checkRateable(Trip trip) async {
+    if (_ratingChecked || trip.status != TripState.completed) {
+      return;
+    }
+    _ratingChecked = true;
+    try {
+      final pair = await widget.session.api.ratingFor(widget.tripId);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _canRate = pair.rateable && pair.passengerToDriver == null;
+        _rated = pair.passengerToDriver != null;
+      });
+    } on ApiException {
+      // Rating is a courtesy, not a requirement — silence is fine here.
+    }
+  }
+
+  Future<void> _rate() async {
+    await showRatingSheet(
+      context: context,
+      api: widget.session.api,
+      mood: widget.mood,
+      tripId: widget.tripId,
+      onRated: (_) {
+        if (mounted) {
+          setState(() {
+            _rated = true;
+            _canRate = false;
+          });
+        }
+      },
+    );
   }
 
   Future<void> _cancel() async {
@@ -331,13 +375,23 @@ class _TripScreenState extends State<TripScreen> {
                 ),
               ),
             ],
-            if (trip.status.isTerminal)
+            if (trip.status.isTerminal) ...[
+              if (_canRate && !_rated) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _working ? null : _rate,
+                    child: const Text('Rate your driver'),
+                  ),
+                ),
+                const SizedBox(width: Wayline.spaceMd),
+              ],
               Expanded(
                 child: FilledButton(
                   onPressed: widget.onDone,
                   child: const Text('Done'),
                 ),
               ),
+            ],
           ],
         ),
       ),

@@ -93,7 +93,9 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Driver | `GET /driver/me`, `POST /driver/availability`, `POST /driver/locations`, `POST /driver/documents`, `GET /driver/offer` |
 | Offers | `POST /offers/:offerId/accept`, `POST /offers/:offerId/decline` |
 | Pricing | `POST /quotes`, `GET /fare-rules/active` |
-| Trips (passenger) | `POST /trips`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay`, `POST /trips/:id/sos` |
+| Trips (passenger) | `POST /trips`, `GET /trips` (history, `?limit=&before=`), `GET /trips/active`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay`, `POST /trips/:id/sos` |
+| Ratings | `POST /trips/:id/rating` (201), `GET /trips/:id/rating` — both sides, one verdict each, terminal trips only; the passenger's average feeds the driver's dispatch quality score |
+| Saved places | `GET /places`, `POST /places`, `DELETE /places/:placeId` (passenger; ten max, a stage pin must exist) |
 | Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
 | Incidents | `GET /incidents`, `POST /incidents/:id/acknowledge`, `POST /incidents/:id/resolve` (support · safety · admin) |
 | Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts`, `GET /admin/payouts`, `GET /admin/ledger` (admin · finance) |

@@ -148,6 +148,60 @@ class NjiaApi {
     );
   }
 
+  /// The receipt drawer, newest first. Pass a page's [before] to walk back.
+  Future<HistoryPage> history({int limit = 20, String? before}) async {
+    final query =
+        'limit=$limit'
+        '${before == null ? '' : '&before=${Uri.encodeQueryComponent(before)}'}';
+    final body = await _getJson('/v1/trips?$query');
+    return _historyPage(body as Map<String, dynamic>);
+  }
+
+  /// The rider's verdict on a finished trip — once, from the fixed tag list.
+  Future<void> rateTrip(
+    String tripId, {
+    required int stars,
+    List<String>? tags,
+    String? comment,
+  }) => _postJson('/v1/trips/$tripId/rating', {
+    'stars': stars,
+    if (tags != null && tags.isNotEmpty) 'tags': tags,
+    if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+  });
+
+  /// Both sides' verdicts on one trip, and whether the caller may still rate.
+  Future<TripRating> ratingFor(String tripId) async {
+    final body = await _getJson('/v1/trips/$tripId/rating');
+    return _ratingPair(body as Map<String, dynamic>);
+  }
+
+  /// The caller's saved places, most recent first.
+  Future<List<SavedPlace>> places() async {
+    final body = await _getJson('/v1/places');
+    return [
+      for (final p in body as List) _savedPlace(p as Map<String, dynamic>),
+    ];
+  }
+
+  /// Saves a place; the core caps the set at ten and answers 409 past that.
+  Future<SavedPlace> savePlace({
+    required String name,
+    required double lat,
+    required double lng,
+    String? stageId,
+  }) async {
+    final body = await _postJson('/v1/places', {
+      'name': name,
+      'lat': lat,
+      'lng': lng,
+      if (stageId != null) 'stageId': stageId,
+    });
+    return _savedPlace(body as Map<String, dynamic>);
+  }
+
+  Future<void> deletePlace(String placeId) =>
+      _deleteJson('/v1/places/$placeId');
+
   // ---------- driver ----------
 
   Future<DriverSummary> driverSummary() async {
@@ -235,6 +289,8 @@ class NjiaApi {
 
   Future<dynamic> _getJson(String path) => _send('GET', path, null);
 
+  Future<dynamic> _deleteJson(String path) => _send('DELETE', path, null);
+
   Future<dynamic> _postJson(
     String path,
     Map<String, dynamic> body, {
@@ -253,15 +309,28 @@ class NjiaApi {
               ? _json(res.body)
               : res.body);
 
-    final uri = baseUrl.replace(path: path);
-    Future<http.Response> send(String? token) => _client
-        .send(
-          http.Request(method, uri)
-            ..headers['content-type'] = 'application/json'
-            ..headers['accept'] = 'application/json'
-            ..body = body == null ? '' : _encode(body),
-        )
-        .then(http.Response.fromStream);
+    // Paths may carry a query string (`/v1/trips?limit=2`); Uri.replace would
+    // percent-encode it into the path, so split it out first.
+    final target = Uri.parse(path);
+    final uri = baseUrl.replace(
+      path: target.path,
+      query: target.hasQuery ? target.query : null,
+    );
+    Future<http.Response> send(String? token) async {
+      try {
+        return await _client
+            .send(
+              http.Request(method, uri)
+                ..headers['content-type'] = 'application/json'
+                ..headers['accept'] = 'application/json'
+                ..body = body == null ? '' : _encode(body),
+            )
+            .then(http.Response.fromStream);
+      } catch (e) {
+        // Transport failures (offline, DNS, refused) are one shape for callers.
+        throw NetworkException('$e');
+      }
+    }
 
     var res = await send(auth ? _tokens?.accessToken : null);
     // One silent refresh-and-retry, only when we had tokens to refresh.
@@ -418,4 +487,53 @@ DriverOffer _offer(Map<String, dynamic> m) => DriverOffer(
   grossMinor: m['grossMinor'] as int,
   driverNetMinor: m['driverNetMinor'] as int,
   platformFeeMinor: m['platformFeeMinor'] as int,
+);
+
+HistoryPage _historyPage(Map<String, dynamic> m) => HistoryPage(
+  trips: [
+    for (final t in m['trips'] as List) _tripSummary(t as Map<String, dynamic>),
+  ],
+  nextBefore: m['nextBefore'] as String?,
+);
+
+TripSummary _tripSummary(Map<String, dynamic> m) => TripSummary(
+  tripId: m['tripId'] as String,
+  status: TripState.fromServer(m['status'] as String),
+  tripClass: m['tripClass'] as String,
+  pickupName: m['pickupName'] as String?,
+  destinationName: m['destinationName'] as String?,
+  quotedMinor: m['quotedMinor'] as int,
+  totalMinor: m['totalMinor'] as int? ?? m['quotedMinor'] as int,
+  paymentMethod: m['paymentMethod'] as String,
+  paymentState: m['paymentState'] as String,
+  createdAt: DateTime.parse(m['createdAt'] as String),
+  completedAt: m['completedAt'] == null
+      ? null
+      : DateTime.parse(m['completedAt'] as String),
+  myRatingStars: m['myRatingStars'] as int?,
+);
+
+Rating? _rating(Map<String, dynamic>? m) => m == null
+    ? null
+    : Rating(
+        stars: m['stars'] as int,
+        tags: [for (final t in (m['tags'] as List? ?? const [])) t as String],
+        comment: m['comment'] as String?,
+      );
+
+TripRating _ratingPair(Map<String, dynamic> m) => TripRating(
+  tripId: m['tripId'] as String,
+  status: TripState.fromServer(m['status'] as String),
+  rateable: m['rateable'] as bool? ?? false,
+  passengerToDriver: _rating(m['passengerToDriver'] as Map<String, dynamic>?),
+  driverToPassenger: _rating(m['driverToPassenger'] as Map<String, dynamic>?),
+);
+
+SavedPlace _savedPlace(Map<String, dynamic> m) => SavedPlace(
+  id: m['id'] as String,
+  name: m['name'] as String,
+  lat: (m['lat'] as num).toDouble(),
+  lng: (m['lng'] as num).toDouble(),
+  stageId: m['stageId'] as String?,
+  stageName: m['stageName'] as String?,
 );

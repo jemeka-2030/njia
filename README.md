@@ -23,14 +23,14 @@ Supporting packages: `packages/domain` (pure business rules), `packages/design-t
 
 ## Status
 
-See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`), the API contract (`packages/contracts`) and the platform core (`services/core`) exist and are verified by **274 automated tests**, the core ones against a real PostgreSQL. The core enforces API rate limiting, writes every privileged action to an append-only audit log, carries the money desk (refunds and driver payouts, settled only on signed provider callbacks) and the safety backbone: passenger SOS with frozen trip snapshots, an SLA'd incident queue and the staff read endpoints. The operations console (live wall, incident room, driver desk, money desk, audit viewer) is built and was driven in a real browser against the running core. The Flutter UI kit and the passenger and driver shells are verified too — **22 Flutter tests**, run against the same Flutter 3.50.4 that CI pins. Not built yet: the fleet portal, real payment/SMS/maps adapters, a map in the console, and on-device runs.
+See `docs/STATUS.md` for the honest inventory. In short: the design tokens, the business rules (`packages/domain`), the API contract (`packages/contracts`) and the platform core (`services/core`) exist and are verified by **289 automated tests**, the core ones against a real PostgreSQL. The core enforces API rate limiting, writes every privileged action to an append-only audit log, carries the money desk (refunds and driver payouts, settled only on signed provider callbacks) and the safety backbone: passenger SOS with frozen trip snapshots, an SLA'd incident queue and the staff read endpoints. The operations console (live wall, incident room, driver desk, money desk, audit viewer) is built and was driven in a real browser against the running core. The Flutter apps are real product flows, verified by **30 Flutter tests** against the same Flutter 3.50.4 CI pins: the passenger signs in, prices a ride from the stage picker, books, rides with a pickup PIN, rates the driver from the fixed tag list, saves places and walks the receipt drawer; the driver goes online and drives an offer to completion. Not built yet: the fleet portal, real payment/SMS/maps adapters, a map in the console, GPS on the device, and on-device runs.
 
 ## Quick start
 
 ```bash
 npm ci
 npm run build && npm test        # tokens · domain · contracts · core
-npm run test:flutter            # ui_kit · passenger · driver (needs Flutter 3.50.4)
+npm run test:flutter            # ui_kit · api_client · passenger · driver (needs Flutter 3.50.4)
 cp services/core/.env.example services/core/.env       # set DATABASE_URL, JWT_SECRET, PAYMENT_WEBHOOK_SECRET
 docker compose -f infra/docker-compose.yml up --build   # Postgres + API on :4000
 npm run seed --workspace @njia/core

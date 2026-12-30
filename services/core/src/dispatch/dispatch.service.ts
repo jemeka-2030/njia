@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { Actor, Candidate, OfferRound, RankReason, Trip, TripStatus, attemptsMade, checkEligibility, currentOffer, expireIfStale, openRound, rankCandidates, settleTrip, settle as settleRoundFn } from '@njia/domain';
+import { Actor, Candidate, OfferRound, RankReason, Trip, TripStatus, attemptsMade, checkEligibility, currentOffer, expireIfStale, openRound, qualityFromRatings, rankCandidates, settleTrip, settle as settleRoundFn } from '@njia/domain';
 import { ConfigService } from '../config/env.js';
 import { conflict, notFound } from '../common/errors.js';
 import { boundingBox, distanceMeters } from '../common/geo.js';
@@ -179,11 +179,13 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
   private async findCandidates(q: Tx, trip: Trip, now: number): Promise<RoundRow['candidates']> {
     const radius = this.config.get('DISPATCH_RADIUS_METERS');
     const bb = boundingBox(trip.pickup.lat, trip.pickup.lng, radius);
-    const rows = await q<{ id: string; lat: number; lng: number; idle: number; accepted: number; declined: number }>(
+    const rows = await q<{ id: string; lat: number; lng: number; idle: number; accepted: number; declined: number; avg_stars: number | null; rating_count: number }>(
       `select d.user_id as id, d.lat, d.lng,
               coalesce(extract(epoch from now() - d.last_trip_completed_at), extract(epoch from now() - s.online_at), 0)::int as idle,
               (select count(*) from offers o where o.driver_id = d.user_id and o.outcome = 'ACCEPTED' and o.offered_at > now() - interval '7 days')::int as accepted,
-              (select count(*) from offers o where o.driver_id = d.user_id and o.outcome = 'DECLINED' and o.offered_at > now() - interval '7 days')::int as declined
+              (select count(*) from offers o where o.driver_id = d.user_id and o.outcome = 'DECLINED' and o.offered_at > now() - interval '7 days')::int as declined,
+              (select avg(r.stars)::float8 from driver_ratings r where r.driver_id = d.user_id and r.created_at > now() - interval '30 days') as avg_stars,
+              (select count(*)::int from driver_ratings r where r.driver_id = d.user_id and r.created_at > now() - interval '30 days') as rating_count
          from drivers d left join lateral (
            select online_at from availability_sessions a where a.driver_id = d.user_id order by online_at desc limit 1
          ) s on true
@@ -210,7 +212,8 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
         pickupEtaSeconds: eta,
         idleSeconds: r.idle,
         acceptanceRate01: r.accepted + r.declined > 0 ? r.accepted / (r.accepted + r.declined) : 0.9,
-        quality01: 0.8, // ratings arrive in Phase 6; neutral until then
+        // Real passenger ratings, shrunk toward the neutral prior when few — see packages/domain/src/rating.
+        quality01: qualityFromRatings(r.avg_stars, r.rating_count),
         distanceMeters: distanceMeters(r.lat, r.lng, trip.pickup.lat, trip.pickup.lng),
       });
     }

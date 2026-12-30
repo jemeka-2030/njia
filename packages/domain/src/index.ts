@@ -11,6 +11,7 @@ export * from './dispatch/eligibility.js';
 export * from './dispatch/ranking.js';
 export * from './dispatch/offer-chain.js';
 export * from './rest/rest-guard.js';
+export * from './rating/rating.js';
 export * from './ledger/accounts.js';
 export * from './ledger/journal.js';
 export * from './ledger/ledger.js';

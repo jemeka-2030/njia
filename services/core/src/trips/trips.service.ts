@@ -21,7 +21,7 @@ import {
 import { z } from 'zod';
 import { ConfigService } from '../config/env.js';
 import { AuthUser, Role } from '../common/auth.decorators.js';
-import { AppError, conflict, forbidden, notFound } from '../common/errors.js';
+import { AppError, badRequest, conflict, forbidden, notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
 import { DB } from '../db/db.js';
 import type { Db, QueryFn, Tx } from '../db/db.js';
@@ -213,6 +213,65 @@ export class TripsService {
     return user.userId === trip.passengerId && trip.status !== TripStatus.CANCELLED_BY_PASSENGER
       ? { trip, pin: this.pinFor(trip.id) }
       : { trip };
+  }
+
+  /**
+   * The passenger's past trips — the receipt drawer. One page at a time,
+   * newest first, keyed by `before` (an ISO timestamp) so no page ever
+   * skips or repeats a trip that lands mid-scroll.
+   */
+  async history(
+    passenger: AuthUser,
+    limit: number,
+    before?: string,
+  ): Promise<{ trips: Array<Record<string, unknown>>; nextBefore: string | null }> {
+    const at = before ? new Date(before) : null;
+    if (at && Number.isNaN(at.getTime())) throw badRequest('VALIDATION', 'before must be an ISO timestamp.');
+    const rows = (
+      await this.db.query<{
+        id: string;
+        status: string;
+        trip_class: string;
+        pickup_name: string | null;
+        destination_name: string | null;
+        quoted_minor: number;
+        total_minor: number | null;
+        payment_method: string;
+        payment_state: string;
+        created_at: Date;
+        completed_at: Date | null;
+        my_stars: number | null;
+      }>(
+        `select t.id, t.status, t.trip_class,
+                t.pickup->>'name' as pickup_name, t.destination->>'name' as destination_name,
+                t.quoted_minor, (t.final_breakdown->>'totalMinor')::int as total_minor,
+                t.payment_method, t.payment_state, t.created_at, t.completed_at,
+                r.stars as my_stars
+           from trips t left join driver_ratings r on r.trip_id = t.id
+          where t.passenger_id = $1 and t.status = any ($2::text[]) and ($3::timestamptz is null or t.created_at < $3)
+          order by t.created_at desc
+          limit $4`,
+        [passenger.userId, [...TERMINAL], at?.toISOString() ?? null, limit],
+      )
+    ).rows;
+    const nextBefore = rows.length === limit ? new Date(rows[rows.length - 1].created_at).toISOString() : null;
+    return {
+      trips: rows.map((r) => ({
+        tripId: r.id,
+        status: r.status,
+        tripClass: r.trip_class,
+        pickupName: r.pickup_name,
+        destinationName: r.destination_name,
+        quotedMinor: r.quoted_minor,
+        totalMinor: r.total_minor ?? r.quoted_minor,
+        paymentMethod: r.payment_method,
+        paymentState: r.payment_state,
+        createdAt: new Date(r.created_at).toISOString(),
+        completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
+        myRatingStars: r.my_stars,
+      })),
+      nextBefore,
+    };
   }
 
   /** Loads, applies, persists and emits — inside the caller's transaction, with the row locked. */

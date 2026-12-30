@@ -15,6 +15,7 @@ class FakeCore {
 
   final Map<String, List<Object>> _queue = {};
   final List<String> requests = [];
+  final List<String> uris = [];
   final List<Map<String, dynamic>> bodies = [];
   HttpServer? _server;
 
@@ -24,6 +25,7 @@ class FakeCore {
       final body = await utf8.decoder.bind(req).join();
       final key = '${req.method} ${req.uri.path}';
       requests.add(key);
+      uris.add(req.uri.toString());
       bodies.add(body.isEmpty ? {} : jsonDecode(body) as Map<String, dynamic>);
       final script = _queue[key]?.isNotEmpty == true
           ? _queue[key]!.removeAt(0)
@@ -34,7 +36,9 @@ class FakeCore {
         res.statusCode = 404;
         res.write('{}');
       } else {
-        final isEnvelope = script is Map && script.containsKey('status');
+        // An error envelope is the only script whose `status` is an int —
+        // a domain payload may carry a string `status` of its own.
+        final isEnvelope = script is Map && script['status'] is int;
         res.statusCode = isEnvelope ? (script['status'] as int) : 200;
         res.write(jsonEncode(isEnvelope ? (script['body'] ?? {}) : script));
       }
@@ -260,6 +264,159 @@ void main() {
     final o = await api.currentOffer();
     expect(o!.driverNetMinor, 135000);
     expect(o.destinationZone, 'Eastlands');
+    await core.stop();
+  });
+
+  Map<String, dynamic> historyRow(String id, {String? stars}) => {
+    'tripId': id,
+    'status': 'COMPLETED',
+    'tripClass': 'tatu',
+    'pickupName': 'CBD',
+    'destinationName': 'Stage B',
+    'quotedMinor': 150000,
+    'totalMinor': 152500,
+    'paymentMethod': 'cash',
+    'paymentState': 'unpaid',
+    'createdAt': '2026-12-2${id}T08:00:00.000Z',
+    'completedAt': '2026-12-2${id}T08:20:00.000Z',
+    'myRatingStars': stars == null ? null : int.parse(stars),
+  };
+
+  test('history walks pages by the cursor the server hands back', () async {
+    final core = FakeCore({
+      'GET /v1/trips': [
+        {
+          'trips': [historyRow('1'), historyRow('2')],
+          'nextBefore': '2026-12-21T08:00:00.000Z',
+        },
+        {
+          'trips': [historyRow('3', stars: '5')],
+          'nextBefore': null,
+        },
+      ],
+    });
+    final base = await core.start();
+    final api = NjiaApi(baseUrl: base);
+    final first = await api.history(limit: 2);
+    expect(first.trips.map((t) => t.tripId), ['1', '2']);
+    expect(first.hasMore, isTrue);
+    expect(first.trips.first.amountLabel, 'KES 1525');
+    final second = await api.history(before: first.nextBefore);
+    expect(second.trips.single.tripId, '3');
+    expect(second.trips.single.rated, isTrue);
+    expect(second.hasMore, isFalse);
+    // The cursor rides in the query, URL-encoded, never in the path.
+    expect(core.uris[0], endsWith('/v1/trips?limit=2'));
+    expect(
+      core.uris[1],
+      endsWith('/v1/trips?limit=20&before=2026-12-21T08%3A00%3A00.000Z'),
+    );
+    await core.stop();
+  });
+
+  test('rateTrip posts stars, tags and a trimmed comment', () async {
+    final core = FakeCore({
+      'POST /v1/trips/trip_1/rating': [
+        {'ratingId': 'rating_1', 'direction': 'passenger_to_driver'},
+      ],
+      'GET /v1/trips/trip_1/rating': [
+        {
+          'tripId': 'trip_1',
+          'status': 'COMPLETED',
+          'rateable': true,
+          'passengerToDriver': {
+            'stars': 5,
+            'tags': ['safe_driving'],
+            'comment': 'smooth ride',
+          },
+          'driverToPassenger': null,
+        },
+      ],
+    });
+    final base = await core.start();
+    final api = NjiaApi(baseUrl: base);
+    await api.rateTrip(
+      'trip_1',
+      stars: 5,
+      tags: ['safe_driving'],
+      comment: '  smooth ride  ',
+    );
+    expect(core.bodies.single, {
+      'stars': 5,
+      'tags': ['safe_driving'],
+      'comment': 'smooth ride',
+    });
+    final pair = await api.ratingFor('trip_1');
+    expect(pair.rateable, isTrue);
+    expect(pair.passengerToDriver!.tags, ['safe_driving']);
+    expect(pair.driverToPassenger, isNull);
+    await core.stop();
+  });
+
+  test('rating twice surfaces the core’s ALREADY_RATED verdict', () async {
+    final core = FakeCore({
+      'POST /v1/trips/trip_1/rating': [
+        {
+          'status': 409,
+          'body': {
+            'error': {
+              'code': 'ALREADY_RATED',
+              'message': 'This trip has already been rated.',
+            },
+            'status': 409,
+          },
+        },
+      ],
+    });
+    final base = await core.start();
+    final api = NjiaApi(baseUrl: base);
+    try {
+      await api.rateTrip('trip_1', stars: 4);
+      fail('should have thrown');
+    } on ApiException catch (e) {
+      expect(e.code, 'ALREADY_RATED');
+    }
+    await core.stop();
+  });
+
+  test('saved places round-trip: list, save with a stage, delete', () async {
+    final core = FakeCore({
+      'GET /v1/places': [
+        [
+          {
+            'id': 'place_1',
+            'name': 'Home',
+            'lat': -1.2921,
+            'lng': 36.8219,
+            'stageId': 'stage_1',
+            'stageName': 'CBD',
+          },
+        ],
+      ],
+      'POST /v1/places': [
+        {'id': 'place_2', 'name': 'Work', 'lat': -1.3, 'lng': 36.8},
+      ],
+      'DELETE /v1/places/place_2': [{}],
+    });
+    final base = await core.start();
+    final api = NjiaApi(baseUrl: base);
+    final listed = await api.places();
+    expect(listed.single.stageName, 'CBD');
+    final saved = await api.savePlace(
+      name: 'Work',
+      lat: -1.3,
+      lng: 36.8,
+      stageId: 'stage_1',
+    );
+    expect(saved.id, 'place_2');
+    expect(core.bodies[1], {
+      'name': 'Work',
+      'lat': -1.3,
+      'lng': 36.8,
+      'stageId': 'stage_1',
+    });
+    await api.deletePlace('place_2');
+    expect(core.requests.last, 'DELETE /v1/places/place_2');
     await core.stop();
   });
 }

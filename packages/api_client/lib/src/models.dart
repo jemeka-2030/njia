@@ -289,3 +289,120 @@ class DriverOffer {
   final int driverNetMinor;
   final int platformFeeMinor;
 }
+
+// ---------- passenger depth: history, ratings, saved places ----------
+
+/// The tags a rider can attach to a driver — mirrored from
+/// `packages/domain/src/rating`. A fixed vocabulary keeps the analytics honest;
+/// the sheet renders these and nothing else.
+const List<String> kDriverRatingTags = [
+  'safe_driving',
+  'clean_vehicle',
+  'polite',
+  'patient',
+  'knows_route',
+  'helpful',
+  'good_music',
+  'cool_ac',
+];
+
+/// The tags a driver can attach to a rider.
+const List<String> kPassengerRatingTags = [
+  'on_time',
+  'polite',
+  'clear_directions',
+  'patient',
+  'good_company',
+];
+
+/// One row of the receipt drawer. Terminal trips only — the server decides
+/// what counts as finished.
+class TripSummary {
+  TripSummary({
+    required this.tripId,
+    required this.status,
+    required this.tripClass,
+    required this.pickupName,
+    required this.destinationName,
+    required this.quotedMinor,
+    required this.totalMinor,
+    required this.paymentMethod,
+    required this.paymentState,
+    required this.createdAt,
+    required this.completedAt,
+    required this.myRatingStars,
+  });
+
+  final String tripId;
+  final TripState status;
+  final String tripClass;
+  final String? pickupName;
+  final String? destinationName;
+  final int quotedMinor;
+  final int totalMinor;
+  final String paymentMethod;
+  final String paymentState;
+  final DateTime createdAt;
+  final DateTime? completedAt;
+  final int? myRatingStars;
+
+  bool get rated => myRatingStars != null;
+
+  /// "KES 1500" style — fares are minor units (cents); the label shows whole shillings.
+  String get amountLabel => 'KES ${(totalMinor / 100).round()}';
+}
+
+/// One page of history. Walk pages with [nextBefore] until it is null.
+class HistoryPage {
+  HistoryPage({required this.trips, required this.nextBefore});
+
+  final List<TripSummary> trips;
+  final String? nextBefore;
+
+  bool get hasMore => nextBefore != null;
+}
+
+/// One side's verdict on a trip: whole stars, fixed-vocabulary tags, a short note.
+class Rating {
+  Rating({required this.stars, required this.tags, required this.comment});
+
+  final int stars;
+  final List<String> tags;
+  final String? comment;
+}
+
+/// Both sides' verdicts on one trip, plus whether the caller may still add theirs.
+class TripRating {
+  TripRating({
+    required this.tripId,
+    required this.status,
+    required this.rateable,
+    required this.passengerToDriver,
+    required this.driverToPassenger,
+  });
+
+  final String tripId;
+  final TripState status;
+  final bool rateable;
+  final Rating? passengerToDriver;
+  final Rating? driverToPassenger;
+}
+
+/// A passenger's saved place: "Home", "Work", "Mum's".
+class SavedPlace {
+  SavedPlace({
+    required this.id,
+    required this.name,
+    required this.lat,
+    required this.lng,
+    this.stageId,
+    this.stageName,
+  });
+
+  final String id;
+  final String name;
+  final double lat;
+  final double lng;
+  final String? stageId;
+  final String? stageName;
+}

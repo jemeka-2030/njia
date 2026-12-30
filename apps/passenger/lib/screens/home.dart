@@ -3,12 +3,13 @@ import 'package:njia_api_client/njia_api_client.dart';
 import 'package:njia_ui_kit/njia_ui_kit.dart';
 
 import '../session.dart';
+import 'history.dart';
 
 /// "Wapi?" — pick where you are going, see the price before you ride.
 ///
-/// The pickup in this phase is the CBD reference point; the destination comes
-/// from the seeded Stages. Phase 6 replaces the pickup with GPS and adds
-/// search, saved places and recent trips.
+/// Destinations come from the seeded Stages and from the passenger's saved
+/// places; a saved place keeps its Stage pin so the driver gets the same
+/// named pickup point the rider chose.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
@@ -29,7 +30,8 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _pickup = Place(lat: -1.2921, lng: 36.8219, name: 'CBD');
 
   List<Stage> _stages = [];
-  Stage? _destination;
+  List<SavedPlace> _places = [];
+  Place? _destination;
   String _tripClass = 'tatu';
   Quote? _quote;
   bool _loading = true;
@@ -45,11 +47,19 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _load() async {
     try {
       final stages = await widget.session.api.stages();
+      // Saved places are a convenience — a failure there must not block booking.
+      List<SavedPlace> places = [];
+      try {
+        places = await widget.session.api.places();
+      } catch (_) {
+        // Keep the drawer empty; refresh will try again.
+      }
       if (!mounted) {
         return;
       }
       setState(() {
         _stages = stages;
+        _places = places;
         _loading = false;
       });
     } on ApiException catch (e) {
@@ -69,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _quoteFor(Stage destination, String tripClass) async {
+  Future<void> _quoteFor(Place destination, String tripClass) async {
     setState(() {
       _working = true;
       _error = null;
@@ -80,12 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final q = await widget.session.api.quote(
         origin: _pickup,
-        destination: Place(
-          lat: destination.lat,
-          lng: destination.lng,
-          name: destination.name,
-          stageId: destination.id,
-        ),
+        destination: destination,
         tripClass: tripClass,
       );
       if (mounted) {
@@ -129,12 +134,96 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       setState(() => _error = e.message);
     } on NetworkException catch (e) {
-      setState(() => _error = 'Cannot reach Njia: ${e.message}');
+      if (mounted) {
+        setState(() => _error = 'Cannot reach Njia: ${e.message}');
+      }
     } finally {
       if (mounted) {
         setState(() => _working = false);
       }
     }
+  }
+
+  /// Saves the selected destination under a name the rider chooses.
+  Future<void> _savePlace() async {
+    final destination = _destination;
+    if (destination == null) {
+      return;
+    }
+    final name = await _askForPlaceName();
+    if (name == null || name.trim().isEmpty) {
+      return;
+    }
+    try {
+      await widget.session.api.savePlace(
+        name: name.trim(),
+        lat: destination.lat,
+        lng: destination.lng,
+        stageId: destination.stageId,
+      );
+      await _loadPlaces();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.message);
+      }
+    }
+  }
+
+  Future<void> _loadPlaces() async {
+    try {
+      final places = await widget.session.api.places();
+      if (mounted) {
+        setState(() => _places = places);
+      }
+    } catch (_) {
+      // Best effort — the chips stay as they are.
+    }
+  }
+
+  Future<void> _removePlace(SavedPlace place) async {
+    try {
+      await widget.session.api.deletePlace(place.id);
+      await _loadPlaces();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _error = e.message);
+      }
+    }
+  }
+
+  Future<String?> _askForPlaceName() async {
+    final controller = TextEditingController();
+    final name = await _askForPlaceNameWith(controller);
+    // The dialog's exit animation still reads the controller for a moment —
+    // releasing it immediately would throw "used after being disposed".
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    controller.dispose();
+    return name;
+  }
+
+  Future<String?> _askForPlaceNameWith(TextEditingController controller) {
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Save this place'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(labelText: 'Name, like “Home”'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -145,6 +234,16 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('Wapi?'),
         actions: [
+          IconButton(
+            tooltip: 'Your trips',
+            icon: const Icon(Icons.receipt_long),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    HistoryScreen(session: widget.session, mood: widget.mood),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
@@ -184,11 +283,48 @@ class _HomeScreenState extends State<HomeScreen> {
                           for (final s in _stages)
                             ChoiceChip(
                               label: Text(s.name),
-                              selected: _destination?.id == s.id,
-                              onSelected: (_) => _quoteFor(s, _tripClass),
+                              selected: _destination?.stageId == s.id,
+                              onSelected: (_) => _quoteFor(
+                                Place(
+                                  lat: s.lat,
+                                  lng: s.lng,
+                                  name: s.name,
+                                  stageId: s.id,
+                                ),
+                                _tripClass,
+                              ),
                             ),
                         ],
                       ),
+                    if (_places.isNotEmpty) ...[
+                      const SizedBox(height: Wayline.spaceLg),
+                      Text(
+                        'Saved places',
+                        style: t.labelLarge?.copyWith(color: p.textSecondary),
+                      ),
+                      const SizedBox(height: Wayline.spaceSm),
+                      Wrap(
+                        spacing: Wayline.spaceSm,
+                        runSpacing: Wayline.spaceSm,
+                        children: [
+                          for (final place in _places)
+                            InputChip(
+                              avatar: const Icon(Icons.bookmark, size: 18),
+                              label: Text(place.name),
+                              onPressed: () => _quoteFor(
+                                Place(
+                                  lat: place.lat,
+                                  lng: place.lng,
+                                  name: place.name,
+                                  stageId: place.stageId,
+                                ),
+                                _tripClass,
+                              ),
+                              onDeleted: () => _removePlace(place),
+                            ),
+                        ],
+                      ),
+                    ],
                     if (_destination != null) ...[
                       const SizedBox(height: Wayline.spaceLg),
                       SegmentedButton<String>(
@@ -234,7 +370,10 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(_destination!.name, style: t.titleLarge),
+                Text(
+                  _destination!.name ?? 'Your destination',
+                  style: t.titleLarge,
+                ),
                 Text(
                   formatKes(q.totalMinor),
                   style: t.headlineMedium?.copyWith(color: p.ribbon),
@@ -268,6 +407,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? 'This price expired — tap it again for a fresh one.'
                   : 'Fixed until ${TimeOfDay.fromDateTime(q.expiresAt).format(context)}. No surge.',
               style: t.bodySmall?.copyWith(color: p.textSecondary),
+            ),
+            const SizedBox(height: Wayline.spaceXs),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _savePlace,
+                icon: const Icon(Icons.bookmark_add, size: 18),
+                label: const Text('Save as place'),
+              ),
             ),
           ],
         ),
