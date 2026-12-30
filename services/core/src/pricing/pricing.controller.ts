@@ -21,4 +21,10 @@ export class PricingController {
   activeRule(): Promise<FareRule> {
     return this.pricing.activeRule();
   }
+
+  /** The seeded Stages with their zones — the destination picker's data. */
+  @Get('stages')
+  stages() {
+    return this.pricing.stages();
+  }
 }

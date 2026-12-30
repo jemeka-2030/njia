@@ -176,6 +176,46 @@ export const openApiDocument = {
         },
       },
     },
+    '/v1/trips/active': {
+      get: {
+        summary: "The caller's live trip, if any",
+        description: 'The app resume point after a restart. NO_DRIVER counts as live: the passenger still has a decision to make. The PIN is included for the passenger.',
+        'x-njia-access': 'token',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('The live trip or null.', { type: 'object', required: ['trip'], properties: { trip: { oneOf: [ref('Trip'), { type: 'null' }] }, pin: { type: 'string', pattern: '^\\d{4}$' } } }),
+          401: errorResponse,
+          429: errorResponse,
+        },
+      },
+    },
+    '/v1/stages': {
+      get: {
+        summary: 'The seeded Stages with their zones — the destination picker data',
+        'x-njia-access': 'token',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Every stage, ordered by zone then name.', {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['id', 'name', 'lat', 'lng', 'accessible', 'litAtNight'],
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                lat: { type: 'number' },
+                lng: { type: 'number' },
+                zoneName: { type: ['string', 'null'] },
+                accessible: { type: 'boolean' },
+                litAtNight: { type: 'boolean' },
+              },
+            },
+          }),
+          401: errorResponse,
+          429: errorResponse,
+        },
+      },
+    },
     '/v1/trips/{tripId}': {
       get: {
         summary: 'One trip (participants and staff)',

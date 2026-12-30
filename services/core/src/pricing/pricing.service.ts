@@ -39,6 +39,14 @@ export class PricingService {
     return activeFareRule(this.db.query);
   }
 
+  /** The stage picker: every seeded Stage with its zone, for the destination sheet. */
+  async stages(): Promise<Array<{ id: string; name: string; lat: number; lng: number; zoneName: string | null; accessible: boolean; litAtNight: boolean }>> {
+    const res = await this.db.query<{ id: string; name: string; lat: number; lng: number; zone_name: string | null; accessible: boolean; lit_at_night: boolean }>(
+      'select s.id, s.name, s.lat, s.lng, z.name as zone_name, s.accessible, s.lit_at_night from stages s left join zones z on z.id = s.zone_id order by z.display_order nulls last, s.name',
+    );
+    return res.rows.map((r) => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, zoneName: r.zone_name, accessible: r.accessible, litAtNight: r.lit_at_night }));
+  }
+
   /** Produces the itemised "receipt before the ride" and stores it for the booking gate. */
   async quote(passenger: AuthUser, body: QuoteRequestBody): Promise<Quote> {
     const rule = await this.activeRule();

@@ -14,6 +14,15 @@ const Reason = z.object({ reason: z.string().max(60).optional() });
 export class TripsController {
   constructor(private readonly trips: TripsService) {}
 
+  /**
+   * The caller's live trip, if any — the app's resume point. Declared before
+   * trips/:tripId so "active" is never mistaken for an id.
+   */
+  @Get('trips/active')
+  async active(@Req() req: RequestWithUser) {
+    return this.trips.activeFor(req.user!);
+  }
+
   /** Book from a quote. Returns the trip plus the pickup PIN for the passenger to show the driver. */
   @Roles('passenger')
   @HttpCode(201)

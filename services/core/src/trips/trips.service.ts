@@ -194,6 +194,27 @@ export class TripsService {
     return trip;
   }
 
+  /**
+   * The caller's one live trip, if any — the app's resume point after a
+   * restart. NO_DRIVER counts as live: the passenger still has a decision
+   * to make there. The partial unique indexes guarantee at most one.
+   */
+  async activeFor(user: AuthUser): Promise<{ trip: Trip | null; pin?: string }> {
+    const column = user.role === 'driver' ? 'driver_id' : 'passenger_id';
+    const row = (
+      await this.db.query<TripRow>(`select * from trips where ${column} = $1 and status <> all ($2::text[]) order by updated_at desc limit 1`, [
+        user.userId,
+        [...TERMINAL],
+      ])
+    ).rows[0];
+    if (!row) return { trip: null };
+    const trip = toTrip(row);
+    // The passenger sees their PIN again so a restart never loses it.
+    return user.userId === trip.passengerId && trip.status !== TripStatus.CANCELLED_BY_PASSENGER
+      ? { trip, pin: this.pinFor(trip.id) }
+      : { trip };
+  }
+
   /** Loads, applies, persists and emits — inside the caller's transaction, with the row locked. */
   async apply(q: Tx, tripId: string, make: (trip: Trip) => { command: TripCommand; actor: Actor }): Promise<TripResultWithEvents> {
     const row = await this.getRow(q, tripId, true);

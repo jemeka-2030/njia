@@ -249,6 +249,51 @@ describe('the journey — book → offer → accept → pickup → PIN → compl
     await t.http().post(`/v1/trips/${tripId}/cancel`).set(bearer(pax)).expect(200);
   }, 20000);
 
+  it('the active trip is the resume point for both sides', async () => {
+    // A fresh passenger has no live trip.
+    expect((await t.http().get('/v1/trips/active').set(bearer(pax)).expect(200)).body.trip).toBeNull();
+    // Book one: the passenger sees the trip and the PIN again, the driver sees the trip without it.
+    const q = await getQuote(t, pax);
+    const tripId = (await t.http().post('/v1/trips').set(bearer(pax)).send({ quoteId: q.id, paymentMethod: 'cash' }).expect(201)).body.trip.id as string;
+    await t.http().post('/v1/driver/availability').set(bearer(driver)).send({ online: true }).expect(200);
+    await t.dispatch.tick();
+    await t.http().post(`/v1/offers/${(await t.http().get('/v1/driver/offer').set(bearer(driver)).expect(200)).body.offer.offerId}/accept`).set(bearer(driver)).expect(200);
+
+    const paxActive = (await t.http().get('/v1/trips/active').set(bearer(pax)).expect(200)).body;
+    expect(paxActive.trip.id).toBe(tripId);
+    expect(paxActive.pin).toMatch(/^\d{4}$/);
+    const driverActive = (await t.http().get('/v1/trips/active').set(bearer(driver)).expect(200)).body;
+    expect(driverActive.trip.id).toBe(tripId);
+    expect(driverActive.pin).toBeUndefined();
+
+    // Terminal again → nothing live.
+    await t.http().post(`/v1/trips/${tripId}/cancel`).set(bearer(pax)).send({ reason: 'done' }).expect(200);
+    expect((await t.http().get('/v1/trips/active').set(bearer(pax)).expect(200)).body.trip).toBeNull();
+    expect((await t.http().get('/v1/trips/active').set(bearer(driver)).expect(200)).body.trip).toBeNull();
+
+    // NO_DRIVER is still live: the passenger has a retry decision to make.
+    await t.db.query('update drivers set online = false where user_id <> $1', [driver.userId]);
+    await t.http().post('/v1/driver/availability').set(bearer(driver)).send({ online: false }).expect(200);
+    const q2 = await getQuote(t, pax);
+    const none = (await t.http().post('/v1/trips').set(bearer(pax)).send({ quoteId: q2.id, paymentMethod: 'cash' }).expect(201)).body.trip.id as string;
+    await t.dispatch.tick();
+    await t.dispatch.tick();
+    expect((await t.http().get(`/v1/trips/${none}`).set(bearer(pax)).expect(200)).body.trip.status).toBe('NO_DRIVER');
+    expect((await t.http().get('/v1/trips/active').set(bearer(pax)).expect(200)).body.trip.id).toBe(none);
+    await t.http().post(`/v1/trips/${none}/cancel`).set(bearer(pax)).send({ reason: 'cleanup' }).expect(200);
+  });
+
+  it('serves the stage picker from the seeded reference data', async () => {
+    const res = await t.http().get('/v1/stages').set(bearer(pax)).expect(200);
+    expect(Array.isArray(res.body)).toBe(true);
+    expect(res.body.length).toBeGreaterThanOrEqual(5);
+    const stage = res.body[0] as { id: string; name: string; lat: number; lng: number; zoneName: string | null };
+    expect(stage.id).toMatch(/^stage_/);
+    expect(stage.name).toBeTruthy();
+    expect(stage.lat).toBeLessThan(0);
+    expect(stage.zoneName).toBeTruthy(); // the seeded zones: Downtown, Westlands, Eastlands, JKIA…
+  });
+
   it('no-driver: honest NO_DRIVER with retry', async () => {
     await t.http().post('/v1/driver/availability').set(bearer(driver)).send({ online: false }).expect(200);
     await t.db.query('update drivers set online = false where user_id <> $1', [driver.userId]);
