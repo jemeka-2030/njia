@@ -419,4 +419,64 @@ void main() {
     expect(core.requests.last, 'DELETE /v1/places/place_2');
     await core.stop();
   });
+
+  test(
+    'earnings and the documents shelf parse for the driver dashboard',
+    () async {
+      final core = FakeCore({
+        'GET /v1/driver/earnings': [
+          {
+            'weekNetMinor': 675000,
+            'days': [
+              {'day': '2026-12-29', 'netMinor': 300000, 'trips': 2},
+              {'day': '2026-12-30', 'netMinor': 375000, 'trips': 3},
+            ],
+            'trips': [
+              {
+                'tripId': 'trip_e1',
+                'tripClass': 'tatu',
+                'pickupName': 'CBD',
+                'destinationName': 'Kilimani',
+                'grossMinor': 150000,
+                'netMinor': 135000,
+                'completedAt': '2026-12-30T08:20:00.000Z',
+              },
+            ],
+          },
+        ],
+        'GET /v1/driver/documents': [
+          {
+            'documents': [
+              {
+                'type': 'driving_licence',
+                'status': 'verified',
+                'expiresAt': '2030-01-01T00:00:00.000Z',
+                'verifiedAt': '2026-12-01T00:00:00.000Z',
+                'state': 'ok',
+              },
+              {
+                'type': 'insurance',
+                'status': 'verified',
+                'expiresAt': null,
+                'verifiedAt': '2026-12-01T00:00:00.000Z',
+                'state': 'expired',
+              },
+            ],
+            'missing': ['psv_badge'],
+          },
+        ],
+      });
+      final base = await core.start();
+      final api = NjiaApi(baseUrl: base);
+      final earned = await api.earnings();
+      expect(earned.weekNetMinor, 675000);
+      expect(earned.days.map((d) => d.day), ['2026-12-29', '2026-12-30']);
+      expect(earned.trips.single.netMinor, 135000);
+      final shelf = await api.documents();
+      expect(shelf.documents.first.expired, isFalse);
+      expect(shelf.documents.last.expired, isTrue);
+      expect(shelf.missing, ['psv_badge']);
+      await core.stop();
+    },
+  );
 }

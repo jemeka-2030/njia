@@ -126,6 +126,8 @@ class _OfferSheetState extends State<_OfferSheet> {
             const SizedBox(height: Wayline.spaceLg),
             _row(t, 'Pick up', '${o.pickup.name ?? 'pinned point'} · $_eta'),
             _row(t, 'Destination', o.destinationZone),
+            if (o.reasons.isNotEmpty)
+              _row(t, 'Why you', _humanizeReasons(o.reasons)),
             _row(
               t,
               'Class',
@@ -178,6 +180,19 @@ class _OfferSheetState extends State<_OfferSheet> {
       ),
     );
   }
+
+  /// Server reasons are machine words; the card shows the driver's own
+  /// language.
+  String _humanizeReasons(List<String> reasons) => [
+    for (final r in reasons)
+      switch (r) {
+        'closest' => 'closest',
+        'waited_longest' => 'waited longest',
+        'high_acceptance' => 'reliable acceptance',
+        'quality_tags' => 'good ratings',
+        _ => r,
+      },
+  ].join(' · ');
 
   Widget _row(TextTheme t, String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: Wayline.spaceXs + 2),

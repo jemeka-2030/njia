@@ -5,6 +5,7 @@ import 'package:njia_api_client/njia_api_client.dart';
 import 'package:njia_ui_kit/njia_ui_kit.dart';
 
 import '../session.dart';
+import 'documents.dart';
 import 'offer.dart';
 
 /// "Unachukua" — what you take home today, and one big switch.
@@ -31,6 +32,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   DriverSummary? _me;
+  DriverEarnings? _week;
   bool _working = false;
   String? _error;
   Timer? _offerPoll;
@@ -50,11 +52,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _refresh() async {
     try {
       final me = await widget.session.api.driverSummary();
+      // The week's take-home is one extra read; a failure there must not
+      // block the dashboard.
+      DriverEarnings? week;
+      try {
+        week = await widget.session.api.earnings();
+      } catch (_) {
+        // Keep the previous week's numbers; the poll refreshes them too.
+      }
       if (!mounted) {
         return;
       }
       setState(() {
         _me = me;
+        _week = week;
         _error = null;
       });
       _syncPolling(me);
@@ -123,7 +134,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final online = me.online;
     if (!online && !me.canGoOnline) {
       setState(
-        () => _error = me.restReason ?? 'You need to rest before going online.',
+        () => _error = me.restLockedUntil != null
+            ? 'You need to rest before going online. Rest until ${_clockOf(me.restLockedUntil!)}.'
+            : (me.restReason ?? 'You need to rest before going online.'),
       );
       return;
     }
@@ -152,10 +165,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final p = paletteFor(widget.mood);
     final t = Theme.of(context).textTheme;
     final me = _me;
+    final week = _week;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Njia Driver'),
         actions: [
+          IconButton(
+            tooltip: 'Your documents',
+            icon: const Icon(Icons.badge_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    DocumentsScreen(session: widget.session, mood: widget.mood),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'How offers work',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => _showHowOffersWork(context),
+          ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
@@ -188,6 +217,96 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   const SizedBox(height: Wayline.spaceLg),
+                  if (me.restLockedUntil != null) ...[
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(Wayline.spaceLg),
+                        child: Row(
+                          children: [
+                            Icon(Icons.hotel, color: p.emergency),
+                            const SizedBox(width: Wayline.spaceMd),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Rest until ${_clockOf(me.restLockedUntil!)}',
+                                    style: t.titleMedium,
+                                  ),
+                                  const SizedBox(height: Wayline.spaceXs),
+                                  Text(
+                                    'You have reached the 8-hour driving limit. Rest well — the road is here after.',
+                                    style: t.bodySmall?.copyWith(
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: Wayline.spaceLg),
+                  ],
+                  if (week != null) ...[
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(Wayline.spaceLg),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'This week',
+                                    style: t.bodyLarge?.copyWith(
+                                      color: p.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  formatKes(week.weekNetMinor),
+                                  style: t.titleLarge?.copyWith(
+                                    color: p.ribbon,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (week.trips.isNotEmpty) ...[
+                              const SizedBox(height: Wayline.spaceMd),
+                              for (final trip in week.trips.take(5))
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          trip.destinationName ??
+                                              'Completed trip',
+                                          style: t.bodyMedium,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Text(
+                                        formatKes(trip.netMinor),
+                                        style: t.bodyMedium?.copyWith(
+                                          color: p.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: Wayline.spaceLg),
+                  ],
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(Wayline.spaceLg),
@@ -265,4 +384,82 @@ class _DashboardScreenState extends State<DashboardScreen> {
   );
 
   WaylinePalette get p => paletteFor(widget.mood);
+
+  String _clockOf(DateTime at) =>
+      '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+
+  /// The fair queue, in the words the platform promises drivers.
+  void _showHowOffersWork(BuildContext context) {
+    final p = paletteFor(widget.mood);
+    final t = Theme.of(context).textTheme;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(Wayline.spaceLg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('How offers work', style: t.titleLarge),
+              const SizedBox(height: Wayline.spaceMd),
+              Text(
+                'Offers go out one driver at a time. The line-up ranks by four '
+                'things, in order:',
+                style: t.bodyMedium?.copyWith(color: p.textSecondary),
+              ),
+              const SizedBox(height: Wayline.spaceMd),
+              _howRow(
+                t,
+                p,
+                'Closest',
+                'The shortest road distance to your pickup point.',
+              ),
+              _howRow(
+                t,
+                p,
+                'Waited longest',
+                'Time since your last completed trip or since you came online.',
+              ),
+              _howRow(
+                t,
+                p,
+                'Acceptance',
+                'How often you accept offers over the last 7 days.',
+              ),
+              _howRow(
+                t,
+                p,
+                'Ratings',
+                "Your riders' stars over the last 30 days — new drivers "
+                    'start neutral, never punished.',
+              ),
+              const SizedBox(height: Wayline.spaceMd),
+              Text(
+                'Declining is free and never moves you to the back of the line.',
+                style: t.bodyMedium?.copyWith(color: p.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _howRow(TextTheme t, WaylinePalette p, String title, String body) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: Wayline.spaceXs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 128, child: Text(title, style: t.bodyLarge)),
+            Expanded(
+              child: Text(
+                body,
+                style: t.bodyMedium?.copyWith(color: p.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      );
 }

@@ -37,7 +37,7 @@ export class AdminService {
     const rows = (
       await this.db.query(
         `select d.user_id, u.phone, d.status, d.online, d.active_trip_id, d.plate, d.vehicle_model, d.vehicle_classes,
-                d.lat, d.lng, d.location_at, d.rest_locked_until, d.updated_at,
+                d.lat, d.lng, d.location_at, d.rest_locked_until, d.mock_locations_at, d.updated_at,
                 (select count(*) from driver_documents dd where dd.driver_id = d.user_id and dd.status = 'pending')::int as pending_documents
            from drivers d join users u on u.id = d.user_id
           order by d.status = 'pending' desc, d.updated_at desc

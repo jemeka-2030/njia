@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, Roles } from '../common/auth.decorators.js';
 import type { RequestWithUser } from '../common/auth.guards.js';
@@ -16,12 +16,14 @@ const LocationsSchema = z.object({
         at: z.string().datetime(),
         speedMps: z.number().min(0).max(120).optional(),
         headingDeg: z.number().min(0).lt(360).optional(),
+        isMock: z.boolean().optional(),
       }),
     )
     .min(1)
     .max(120),
 });
 const DocumentSchema = z.object({ type: z.enum(['national_id', 'driving_licence', 'psv_badge', 'vehicle_registration', 'insurance', 'inspection']), expiresAt: z.string().datetime().nullable().default(null), storageKey: z.string().min(3).max(500) });
+const Days = z.coerce.number().int().min(1).max(31).default(7);
 
 @Controller('v1')
 export class DriversController {
@@ -45,6 +47,18 @@ export class DriversController {
   @Post('driver/locations')
   locations(@Req() req: RequestWithUser, @Body(new ZodPipe(LocationsSchema)) body: { points: LocationPoint[] }) {
     return this.drivers.ingestLocations(user(req).userId, body.points);
+  }
+
+  @Roles('driver')
+  @Get('driver/earnings')
+  earnings(@Req() req: RequestWithUser, @Query('days', new ZodPipe(Days)) days: number) {
+    return this.drivers.earnings(user(req).userId, days);
+  }
+
+  @Roles('driver')
+  @Get('driver/documents')
+  documents(@Req() req: RequestWithUser) {
+    return this.drivers.documents(user(req).userId);
   }
 
   @Roles('driver')

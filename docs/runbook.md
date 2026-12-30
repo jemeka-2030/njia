@@ -90,7 +90,7 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/refresh`, `POST /auth/logout` |
-| Driver | `GET /driver/me`, `POST /driver/availability`, `POST /driver/locations`, `POST /driver/documents`, `GET /driver/offer` |
+| Driver | `GET /driver/me`, `POST /driver/availability`, `POST /driver/locations` (points may carry `isMock`; a mocked point flags the driver to the safety desk, silently), `POST /driver/documents`, `GET /driver/documents` (the shelf: status, expiry badge, missing types), `GET /driver/earnings?days=` (per-day nets and the trips behind them, 1–31 days), `GET /driver/offer` |
 | Offers | `POST /offers/:offerId/accept`, `POST /offers/:offerId/decline` |
 | Pricing | `POST /quotes`, `GET /fare-rules/active` |
 | Trips (passenger) | `POST /trips`, `GET /trips` (history, `?limit=&before=`), `GET /trips/active`, `GET /trips/:id`, `GET /trips/:id/events?after=`, `POST /trips/:id/cancel`, `POST /trips/:id/retry`, `POST /trips/:id/pay`, `POST /trips/:id/sos` |

@@ -237,4 +237,229 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'the driver depth: rest banner, offer reasons, the week and the shelf',
+    (tester) async {
+      final earnings = {
+        'weekNetMinor': 675000,
+        'days': [
+          {'day': '2026-12-30', 'netMinor': 675000, 'trips': 5},
+        ],
+        'trips': [
+          {
+            'tripId': 'trip_e1',
+            'tripClass': 'tatu',
+            'pickupName': 'CBD',
+            'destinationName': 'Kilimani',
+            'grossMinor': 150000,
+            'netMinor': 135000,
+            'completedAt': '2026-12-30T08:20:00.000Z',
+          },
+        ],
+      };
+      final shelf = {
+        'documents': [
+          {
+            'type': 'driving_licence',
+            'status': 'verified',
+            'expiresAt': '2030-01-01T00:00:00.000Z',
+            'verifiedAt': '2026-12-01T00:00:00.000Z',
+            'state': 'ok',
+          },
+          {
+            'type': 'insurance',
+            'status': 'verified',
+            'expiresAt': '2026-12-31T00:00:00.000Z',
+            'verifiedAt': '2026-12-01T00:00:00.000Z',
+            'state': 'expiring_soon',
+          },
+        ],
+        'missing': ['psv_badge'],
+      };
+      final core = ScriptedCore(
+        {
+          'POST /v1/auth/otp/request': [
+            {'expiresInSeconds': 300, 'retryAfterSeconds': 30},
+          ],
+          'POST /v1/auth/otp/verify': [
+            {
+              'user': {
+                'id': 'user_driver',
+                'phone': '+254722000002',
+                'role': 'driver',
+              },
+              'accessToken': 'at',
+              'refreshToken': 'rt',
+            },
+          ],
+          'GET /v1/driver/me': [_me],
+          'POST /v1/driver/availability': [
+            {..._me, 'online': true, 'rest': {}},
+          ],
+          'GET /v1/driver/earnings': [earnings],
+          'GET /v1/driver/documents': [shelf],
+          'GET /v1/driver/offer': [
+            {
+              'offer': {
+                'offerId': 'trip_e1.r01o0',
+                'tripId': 'trip_e1',
+                'tripClass': 'tatu',
+                'expiresAt': '2099-01-01T00:00:00.000Z',
+                'secondsLeft': 12,
+                'pickup': {
+                  'lat': -1.2921,
+                  'lng': 36.8219,
+                  'name': 'CBD',
+                  'stageId': null,
+                },
+                'pickupDistanceMeters': 800,
+                'pickupEtaSeconds': 240,
+                'destinationZone': 'Kilimani',
+                'paymentMethod': 'cash',
+                'grossMinor': 150000,
+                'driverNetMinor': 135000,
+                'platformFeeMinor': 15000,
+                'reasons': ['closest', 'quality_tags'],
+              },
+            },
+          ],
+        },
+        fallback: {
+          'GET /v1/driver/me': {..._me, 'online': true, 'rest': {}},
+          'GET /v1/driver/earnings': earnings,
+          'GET /v1/driver/documents': shelf,
+          'GET /v1/driver/offer': {'offer': null},
+        },
+      );
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        NjiaDriverApp(
+          hour: 9,
+          coreUrl: 'http://core.test',
+          httpClient: core.client,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '0722000002');
+      await tester.tap(find.text('Send code'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '4747');
+      await tester.tap(find.text('Verify'));
+      await tester.pumpAndSettle();
+
+      // The week's take-home and the trips behind it.
+      expect(find.text('This week'), findsOneWidget);
+      expect(find.text('KSh 6,750'), findsOneWidget);
+      expect(find.text('Kilimani'), findsOneWidget);
+      expect(find.text('KSh 1,350'), findsOneWidget); // the per-trip net
+
+      // The documents shelf: badges tell the driver what needs attention.
+      await tester.tap(find.byTooltip('Your documents'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your documents'), findsOneWidget);
+      expect(find.text('driving licence'), findsOneWidget);
+      expect(find.text('VERIFIED'), findsOneWidget);
+      expect(find.text('insurance'), findsOneWidget);
+      expect(find.text('EXPIRES SOON'), findsOneWidget);
+      expect(find.textContaining('Still needed'), findsOneWidget);
+      expect(find.textContaining('psv badge'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // How offers work: the fair queue in plain words.
+      await tester.tap(find.byTooltip('How offers work'));
+      await tester.pumpAndSettle();
+      expect(find.text('How offers work'), findsOneWidget);
+      expect(find.textContaining('Declining is free'), findsOneWidget);
+      expect(find.text('Waited longest'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Back online: the offer names its reasons in the driver's language.
+      await tester.tap(find.text('Go online'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.text('New trip'), findsOneWidget);
+      expect(find.text('Why you'), findsOneWidget);
+      expect(find.text('closest · good ratings'), findsOneWidget);
+      await tester.tap(find.text('Decline'));
+      await tester.pumpAndSettle();
+      expect(find.text('Go offline'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a rest-locked driver sees the banner and the switch refuses', (
+    tester,
+  ) async {
+    final restUntil = DateTime.now().add(const Duration(hours: 4));
+    final core = ScriptedCore(
+      {
+        'POST /v1/auth/otp/request': [
+          {'expiresInSeconds': 300, 'retryAfterSeconds': 30},
+        ],
+        'POST /v1/auth/otp/verify': [
+          {
+            'user': {
+              'id': 'user_driver',
+              'phone': '+254722000002',
+              'role': 'driver',
+            },
+            'accessToken': 'at',
+            'refreshToken': 'rt',
+          },
+        ],
+        'GET /v1/driver/me': [
+          {
+            ..._me,
+            'online': false,
+            'canGoOnline': false,
+            'rest': {
+              'reason': 'REST_LOCKED',
+              'lockedUntilMs': restUntil.millisecondsSinceEpoch,
+            },
+          },
+        ],
+      },
+      fallback: {
+        'GET /v1/driver/me': {
+          ..._me,
+          'online': false,
+          'canGoOnline': false,
+          'rest': {
+            'reason': 'REST_LOCKED',
+            'lockedUntilMs': restUntil.millisecondsSinceEpoch,
+          },
+        },
+      },
+    );
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      NjiaDriverApp(
+        hour: 9,
+        coreUrl: 'http://core.test',
+        httpClient: core.client,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '0722000002');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '4747');
+    await tester.tap(find.text('Verify'));
+    await tester.pumpAndSettle();
+
+    // The banner names the hour, with humane copy under it.
+    expect(find.textContaining('Rest until'), findsOneWidget);
+    expect(find.textContaining('8-hour driving limit'), findsOneWidget);
+
+    // The switch refuses to send a rest-locked driver back out.
+    await tester.tap(find.text('Go online'));
+    await tester.pumpAndSettle();
+    expect(core.requests, isNot(contains('POST /v1/driver/availability')));
+    expect(find.textContaining('You need to rest'), findsOneWidget);
+  });
 }

@@ -214,6 +214,18 @@ class NjiaApi {
     return _summary(body as Map<String, dynamic>);
   }
 
+  /// The week's take-home: per-day nets and the trips behind them.
+  Future<DriverEarnings> earnings({int days = 7}) async {
+    final body = await _getJson('/v1/driver/earnings?days=$days');
+    return _earnings(body as Map<String, dynamic>);
+  }
+
+  /// The documents shelf: every document, its badge, and what is missing.
+  Future<DriverDocuments> documents() async {
+    final body = await _getJson('/v1/driver/documents');
+    return _shelf(body as Map<String, dynamic>);
+  }
+
   Future<int> sendLocations(List<LocationPoint> points) async {
     if (points.isEmpty) return 0;
     final body = await _postJson('/v1/driver/locations', {
@@ -470,8 +482,62 @@ DriverSummary _summary(Map<String, dynamic> m) {
     ),
     canGoOnline: m['canGoOnline'] as bool? ?? false,
     restReason: rest['reason'] as String?,
+    restLockedUntil: rest['lockedUntilMs'] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(rest['lockedUntilMs'] as int),
   );
 }
+
+DriverEarnings _earnings(Map<String, dynamic> m) => DriverEarnings(
+  weekNetMinor: m['weekNetMinor'] as int,
+  days: [
+    for (final e in (m['days'] as List? ?? const []))
+      () {
+        final d = e as Map<String, dynamic>;
+        return EarningsDay(
+          day: d['day'] as String,
+          netMinor: d['netMinor'] as int,
+          trips: d['trips'] as int,
+        );
+      }(),
+  ],
+  trips: [
+    for (final e in (m['trips'] as List? ?? const []))
+      () {
+        final r = e as Map<String, dynamic>;
+        return EarningsTrip(
+          tripId: r['tripId'] as String,
+          tripClass: r['tripClass'] as String,
+          pickupName: r['pickupName'] as String?,
+          destinationName: r['destinationName'] as String?,
+          grossMinor: r['grossMinor'] as int,
+          netMinor: r['netMinor'] as int,
+          completedAt: DateTime.parse(r['completedAt'] as String),
+        );
+      }(),
+  ],
+);
+
+DriverDocuments _shelf(Map<String, dynamic> m) => DriverDocuments(
+  documents: [
+    for (final e in (m['documents'] as List? ?? const []))
+      () {
+        final d = e as Map<String, dynamic>;
+        return DriverShelfItem(
+          type: d['type'] as String,
+          status: d['status'] as String,
+          expiresAt: d['expiresAt'] == null
+              ? null
+              : DateTime.parse(d['expiresAt'] as String),
+          verifiedAt: d['verifiedAt'] == null
+              ? null
+              : DateTime.parse(d['verifiedAt'] as String),
+          state: d['state'] as String,
+        );
+      }(),
+  ],
+  missing: [for (final t in (m['missing'] as List? ?? const [])) t as String],
+);
 
 DriverOffer _offer(Map<String, dynamic> m) => DriverOffer(
   offerId: m['offerId'] as String,
@@ -487,6 +553,7 @@ DriverOffer _offer(Map<String, dynamic> m) => DriverOffer(
   grossMinor: m['grossMinor'] as int,
   driverNetMinor: m['driverNetMinor'] as int,
   platformFeeMinor: m['platformFeeMinor'] as int,
+  reasons: [for (final r in (m['reasons'] as List? ?? const [])) r as String],
 );
 
 HistoryPage _historyPage(Map<String, dynamic> m) => HistoryPage(

@@ -221,6 +221,7 @@ class DriverSummary {
     required this.wallet,
     required this.canGoOnline,
     required this.restReason,
+    this.restLockedUntil,
   });
 
   final String status;
@@ -231,6 +232,9 @@ class DriverSummary {
   final Wallet wallet;
   final bool canGoOnline;
   final String? restReason;
+
+  /// When the rest guard lets the driver back on the road, if it is holding.
+  final DateTime? restLockedUntil;
 }
 
 class LocationPoint {
@@ -273,6 +277,7 @@ class DriverOffer {
     required this.grossMinor,
     required this.driverNetMinor,
     required this.platformFeeMinor,
+    this.reasons = const [],
   });
 
   final String offerId;
@@ -288,6 +293,7 @@ class DriverOffer {
   final int grossMinor;
   final int driverNetMinor;
   final int platformFeeMinor;
+  final List<String> reasons;
 }
 
 // ---------- passenger depth: history, ratings, saved places ----------
@@ -405,4 +411,82 @@ class SavedPlace {
   final double lng;
   final String? stageId;
   final String? stageName;
+}
+
+// ---------- driver depth: earnings, the documents shelf ----------
+
+/// One Nairobi day of take-home.
+class EarningsDay {
+  EarningsDay({required this.day, required this.netMinor, required this.trips});
+
+  final String day;
+  final int netMinor;
+  final int trips;
+}
+
+/// One completed trip behind the week's take-home.
+class EarningsTrip {
+  EarningsTrip({
+    required this.tripId,
+    required this.tripClass,
+    required this.pickupName,
+    required this.destinationName,
+    required this.grossMinor,
+    required this.netMinor,
+    required this.completedAt,
+  });
+
+  final String tripId;
+  final String tripClass;
+  final String? pickupName;
+  final String? destinationName;
+
+  /// What the rider paid — the final total, which may differ from the quote.
+  final int grossMinor;
+
+  /// What the driver takes home after the platform fee.
+  final int netMinor;
+  final DateTime completedAt;
+}
+
+class DriverEarnings {
+  DriverEarnings({
+    required this.weekNetMinor,
+    required this.days,
+    required this.trips,
+  });
+
+  final int weekNetMinor;
+  final List<EarningsDay> days;
+  final List<EarningsTrip> trips;
+}
+
+/// One document on the shelf, with the badge the UI shows.
+class DriverShelfItem {
+  DriverShelfItem({
+    required this.type,
+    required this.status,
+    required this.expiresAt,
+    required this.verifiedAt,
+    required this.state,
+  });
+
+  final String type;
+  final String status;
+  final DateTime? expiresAt;
+  final DateTime? verifiedAt;
+
+  /// 'ok', 'expiring_soon' or 'expired' — the server's judgement, not the app's.
+  final String state;
+
+  bool get expired => state == 'expired';
+}
+
+class DriverDocuments {
+  DriverDocuments({required this.documents, required this.missing});
+
+  final List<DriverShelfItem> documents;
+
+  /// Required types with nothing on file — the driver's to-do list.
+  final List<String> missing;
 }

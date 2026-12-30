@@ -30,6 +30,8 @@ export interface LocationPoint {
   at: string;
   speedMps?: number;
   headingDeg?: number;
+  /** Set by the OS when the position comes from a mock provider. */
+  isMock?: boolean;
 }
 
 const MAX_IMPLIED_SPEED_MPS = 70; // ~250 km/h: beyond this a "jump" is a spoof or a glitch, not movement
@@ -122,7 +124,7 @@ export class DriversService {
       let lng = d.lng;
       let at = d.location_at ? new Date(d.location_at).getTime() : null;
       const rejected: Array<{ at: string; reason: string }> = [];
-      const accepted: Array<{ lat: number; lng: number; at: string }> = [];
+      const accepted: Array<{ lat: number; lng: number; at: string; isMock: boolean }> = [];
       for (const p of sorted) {
         const t = Date.parse(p.at);
         if (Number.isNaN(t) || t > nowMs + 5 * 60_000 || t < nowMs - 24 * 3_600_000) {
@@ -143,7 +145,10 @@ export class DriversService {
         lat = p.lat;
         lng = p.lng;
         at = t;
-        accepted.push({ lat: p.lat, lng: p.lng, at: p.at });
+        accepted.push({ lat: p.lat, lng: p.lng, at: p.at, isMock: p.isMock === true });
+      }
+      if (accepted.some((p) => p.isMock)) {
+        await q('update drivers set mock_locations_at = now() where user_id = $1', [userId]);
       }
       if (accepted.length) {
         await q('update drivers set lat = $2, lng = $3, location_at = $4, updated_at = now() where user_id = $1', [userId, lat, lng, new Date(at!)]);
@@ -194,6 +199,86 @@ export class DriversService {
       terms: { platformFeeBps: d.platform_fee_bps, fixedFeeMinor: d.fixed_fee_minor },
       rest: rest,
       canGoOnline: rest.canGoOnline,
+    };
+  }
+
+  /**
+   * The week's take-home: one row per Nairobi day, plus the trips behind it.
+   * Net comes from `trips.settlement`, written by the transaction that
+   * completed the trip — never recomputed here.
+   */
+  async earnings(userId: string, days = 7): Promise<Record<string, unknown>> {
+    const cap = Math.min(Math.max(1, days), 31);
+    const dayRows = (
+      await this.db.query<{ day: string; net: string; trips: string }>(
+        `select to_char(completed_at at time zone 'Africa/Nairobi', 'YYYY-MM-DD') as day,
+                coalesce(sum((settlement->>'driverNetMinor')::int), 0)::text as net,
+                count(*)::text as trips
+           from trips
+          where driver_id = $1 and status = 'COMPLETED'
+            and completed_at >= ((now() at time zone 'Africa/Nairobi')::date - make_interval(days => $2)) at time zone 'Africa/Nairobi'
+          group by 1
+          order by 1 desc`,
+        [userId, cap],
+      )
+    ).rows;
+    const tripRows = (
+      await this.db.query<{ id: string; trip_class: string; pickup_name: string | null; destination_name: string | null; gross_minor: number | null; quoted_minor: number; net_minor: number | null; completed_at: Date }>(
+        `select id, trip_class, pickup->>'name' as pickup_name, destination->>'name' as destination_name,
+                (final_breakdown->>'totalMinor')::int as gross_minor, quoted_minor, (settlement->>'driverNetMinor')::int as net_minor, completed_at
+           from trips
+          where driver_id = $1 and status = 'COMPLETED'
+            and completed_at >= ((now() at time zone 'Africa/Nairobi')::date - make_interval(days => $2)) at time zone 'Africa/Nairobi'
+          order by completed_at desc
+          limit 50`,
+        [userId, cap],
+      )
+    ).rows;
+    const daysOut = dayRows.map((r) => ({ day: r.day, netMinor: Number(r.net), trips: Number(r.trips) }));
+    return {
+      weekNetMinor: daysOut.reduce((sum, d) => sum + d.netMinor, 0),
+      days: daysOut,
+      trips: tripRows.map((r) => ({
+        tripId: r.id,
+        tripClass: r.trip_class,
+        pickupName: r.pickup_name,
+        destinationName: r.destination_name,
+        grossMinor: r.gross_minor ?? r.quoted_minor,
+        netMinor: r.net_minor ?? r.quoted_minor,
+        completedAt: new Date(r.completed_at).toISOString(),
+      })),
+    };
+  }
+
+  /** The documents shelf: every required type, its state and its expiry badge. */
+  async documents(userId: string): Promise<Record<string, unknown>> {
+    const rows = (
+      await this.db.query<{ type: string; status: string; expires_at: Date | null; verified_at: Date | null }>(
+        'select type, status, expires_at, verified_at from driver_documents where driver_id = $1 order by type',
+        [userId],
+      )
+    ).rows;
+    const present = new Set(rows.map((r) => r.type));
+    const shelf = rows.map((r) => {
+      const until = r.expires_at ? new Date(r.expires_at).getTime() : null;
+      return {
+        type: r.type,
+        status: r.status,
+        expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
+        verifiedAt: r.verified_at ? new Date(r.verified_at).toISOString() : null,
+        state:
+          until === null
+            ? 'ok'
+            : until <= Date.now()
+              ? 'expired'
+              : until <= Date.now() + 30 * 24 * 3_600_000
+                ? 'expiring_soon'
+                : 'ok',
+      };
+    });
+    return {
+      documents: shelf,
+      missing: REQUIRED_DOCUMENTS.filter((t) => !present.has(t)),
     };
   }
 

@@ -541,7 +541,39 @@ export const openApiDocument = {
         },
       },
     },
+    '/v1/driver/earnings': {
+      get: {
+        summary: "The week's take-home: per-day nets and the trips behind them",
+        description: 'Net comes from the settlement each completed trip already carries. `days` caps at 31.',
+        'x-njia-access': 'driver',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'days',
+            in: 'query',
+            description: 'How many Nairobi days back, 1–31. Default 7.',
+            schema: { type: 'integer', minimum: 1, maximum: 31, default: 7 },
+          },
+        ],
+        responses: {
+          200: okJson("The driver's earnings.", ref('DriverEarnings')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+        },
+      },
+    },
     '/v1/driver/documents': {
+      get: {
+        summary: 'The documents shelf: every document, its state and expiry badge',
+        'x-njia-access': 'driver',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('The shelf and the missing required types.', ref('DriverDocuments')),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
       post: {
         summary: 'Attach or replace a document',
         description: 'Only metadata (a storage key) is stored; re-submitting restarts verification.',
@@ -1022,6 +1054,71 @@ export const openApiDocument = {
           payableMinor: { type: 'integer', description: 'What the platform owes the driver.' },
           cashHeldMinor: { type: 'integer', description: 'Cash from trips the driver holds for the platform.' },
           payoutDueMinor: { type: 'integer', description: 'Payable minus cash held; negative means the driver owes the platform.' },
+        },
+      },
+      DriverEarnings: {
+        type: 'object',
+        required: ['weekNetMinor', 'days', 'trips'],
+        properties: {
+          weekNetMinor: { type: 'integer', description: 'Take-home over the window, minor units.' },
+          days: {
+            type: 'array',
+            description: 'One row per Nairobi day with completed trips, newest first.',
+            items: { $ref: '#/components/schemas/EarningsDay' },
+          },
+          trips: {
+            type: 'array',
+            description: 'The trips behind those days, newest first.',
+            items: { $ref: '#/components/schemas/EarningsTrip' },
+          },
+        },
+      },
+      EarningsDay: {
+        type: 'object',
+        required: ['day', 'netMinor', 'trips'],
+        properties: {
+          day: { type: 'string', description: 'Nairobi date, YYYY-MM-DD.' },
+          netMinor: { type: 'integer' },
+          trips: { type: 'integer' },
+        },
+      },
+      EarningsTrip: {
+        type: 'object',
+        required: ['tripId', 'tripClass', 'grossMinor', 'netMinor', 'completedAt'],
+        properties: {
+          tripId: { type: 'string' },
+          tripClass: { type: 'string' },
+          pickupName: { type: 'string', nullable: true },
+          destinationName: { type: 'string', nullable: true },
+          grossMinor: { type: 'integer', description: 'What the rider paid.' },
+          netMinor: { type: 'integer', description: 'What the driver takes home.' },
+          completedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      DriverDocuments: {
+        type: 'object',
+        required: ['documents', 'missing'],
+        properties: {
+          documents: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/DriverShelfItem' },
+          },
+          missing: {
+            type: 'array',
+            description: 'Required document types with nothing on file.',
+            items: { type: 'string' },
+          },
+        },
+      },
+      DriverShelfItem: {
+        type: 'object',
+        required: ['type', 'status', 'expiresAt', 'verifiedAt', 'state'],
+        properties: {
+          type: { type: 'string' },
+          status: { type: 'string', enum: ['pending', 'verified', 'rejected'] },
+          expiresAt: { type: 'string', format: 'date-time', nullable: true },
+          verifiedAt: { type: 'string', format: 'date-time', nullable: true },
+          state: { type: 'string', enum: ['ok', 'expiring_soon', 'expired'], description: 'The expiry badge the shelf shows.' },
         },
       },
       DriverSummary: {
