@@ -18,7 +18,7 @@ export const phoneSchema = z.string().transform((v, ctx) => {
   }
 });
 
-export const OtpRequestSchema = z.object({ phone: phoneSchema, role: z.enum(['passenger', 'driver']).default('passenger') });
+export const OtpRequestSchema = z.object({ phone: phoneSchema, role: z.enum(['passenger', 'driver']).default('passenger'), inviteCode: z.string().min(3).max(64).optional() });
 export type OtpRequest = z.infer<typeof OtpRequestSchema>;
 
 export const OtpVerifySchema = z.object({

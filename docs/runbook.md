@@ -102,6 +102,7 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts`, `GET /admin/payouts`, `POST /admin/payouts/:id/approve` (the staff step that starts the B2C transfer for a driver's request), `GET /admin/ledger` (admin · finance) |
 | Driver money | `POST /driver/payouts` — the driver queues a request for what they are owed (one open at a time); approval and a verified callback move the money |
 | Fare Studio | `GET /admin/fare-rules` (the version timeline), `POST /admin/fare-rules` (schedule a version; quotes follow within the 30 s cache TTL), `POST /admin/fare-rules/rollback` (previous prices as a new version) — admin only, audited |
+| Pilot scope | `SERVICE_AREA_MODE=zones` geofences quotes to the seeded zones (outside → 409 `SERVICE_AREA` with the waitlist message); `PILOT_INVITE_MODE=code` + `PILOT_INVITE_CODES` makes first-time passenger sign-up invite-only (drivers are vetted offline and never gated). Both default off. The pilot lives in `docs/phase-12/` |
 | Admin | `POST /admin/drivers/:id/verify`, `GET /admin/trips` (live wall), `GET /admin/drivers`, `GET /admin/audit` |
 | Webhooks | `POST /webhooks/payments/:provider` (signed; `kind` = `collection` \| `payout`) |
 | Contract | `GET /v1/openapi.json` — the OpenAPI 3.1 document from `packages/contracts`, proven equal to the routes the build serves |

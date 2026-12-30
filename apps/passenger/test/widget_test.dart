@@ -488,4 +488,66 @@ void main() {
     expect(find.text('Pay with M-Pesa'), findsNothing);
     expect(find.text('Paid ✓'), findsOneWidget);
   });
+
+  testWidgets('an invited pilot passenger joins with their code', (
+    tester,
+  ) async {
+    final core = ScriptedCore({
+      'POST /v1/auth/otp/request': [
+        {
+          'status': 403,
+          'body': {
+            'error': {
+              'code': 'INVITE_REQUIRED',
+              'message': 'Njia is invite-only for now. Enter your invite code to join.',
+            },
+            'status': 403,
+          },
+        },
+        {'expiresInSeconds': 300, 'retryAfterSeconds': 30},
+      ],
+      'POST /v1/auth/otp/verify': [
+        {
+          'user': {
+            'id': 'user_pax',
+            'phone': '+254712345678',
+            'role': 'passenger',
+          },
+          'accessToken': 'at',
+          'refreshToken': 'rt',
+        },
+      ],
+      'GET /v1/stages': [_stages],
+      'GET /v1/places': [[]],
+    });
+    // This test drives the sign-in itself: the first request is the gate.
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      NjiaPassengerApp(
+        hour: 14,
+        coreUrl: 'http://core.test',
+        httpClient: core.client,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '0712345678');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+
+    // The pilot's gate: the honest message, and the field appears.
+    expect(find.textContaining('invite-only'), findsOneWidget);
+    expect(find.text('Invite code'), findsOneWidget);
+
+    // The code goes along; the request goes out again and the gate opens.
+    await tester.enterText(find.byType(TextField).last, 'WESTLANDS-2027');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+    expect(find.text('4-digit code'), findsOneWidget);
+    expect(core.bodies.any((b) => b['inviteCode'] == 'WESTLANDS-2027'), isTrue);
+    expect(
+      core.requests.where((r) => r == 'POST /v1/auth/otp/request'),
+      hasLength(2),
+    );
+  });
 }

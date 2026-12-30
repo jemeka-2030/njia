@@ -15,8 +15,8 @@ export class AuthController {
   @Public()
   @HttpCode(202)
   @Post('otp/request')
-  async requestOtp(@Body(new ZodPipe(OtpRequestSchema)) body: { phone: string; role: 'passenger' | 'driver' }) {
-    const r = await this.otp.request(body.phone, body.role);
+  async requestOtp(@Body(new ZodPipe(OtpRequestSchema)) body: { phone: string; role: 'passenger' | 'driver'; inviteCode?: string }) {
+    const r = await this.otp.request(body.phone, body.role, body.inviteCode);
     return { ...r, message: 'We sent a 4-digit code to your phone.' };
   }
 

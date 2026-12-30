@@ -43,11 +43,18 @@ class NjiaApi {
 
   // ---------- auth ----------
 
-  Future<void> requestOtp(String phone, {String role = 'passenger'}) =>
-      _postJson('/v1/auth/otp/request', {
-        'phone': phone,
-        'role': role,
-      }, auth: false);
+  /// During an invite-only pilot, a first-time passenger joins with a code
+  /// from whoever invited them. Existing phones ignore it.
+  Future<void> requestOtp(
+    String phone, {
+    String role = 'passenger',
+    String? inviteCode,
+  }) => _postJson('/v1/auth/otp/request', {
+    'phone': phone,
+    'role': role,
+    if (inviteCode != null && inviteCode.trim().isNotEmpty)
+      'inviteCode': inviteCode.trim(),
+  }, auth: false);
 
   Future<Session> verifyOtp({
     required String phone,

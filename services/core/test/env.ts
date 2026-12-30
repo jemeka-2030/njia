@@ -21,6 +21,9 @@ export function applyTestEnv(over: Partial<Record<string, string>> = {}): Record
     RATE_LIMIT_AUTH_MAX: '100000',
     RATE_LIMIT_WEBHOOK_MAX: '100000',
     MIGRATE_ON_START: 'true',
+    SERVICE_AREA_MODE: 'off',
+    PILOT_INVITE_MODE: 'open',
+    PILOT_INVITE_CODES: '',
     PORT: '0',
     ...over,
   };

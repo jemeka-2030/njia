@@ -137,7 +137,7 @@ export const openApiDocument = {
     '/v1/quotes': {
       post: {
         summary: 'Price a ride before booking',
-        description: 'The itemised "receipt before the ride". The quote is fingerprinted and expires.',
+        description: 'The itemised "receipt before the ride". The quote is fingerprinted and expires. During a geofenced pilot (SERVICE_AREA_MODE=zones) both ends must sit inside a zone — outside is a 409 SERVICE_AREA with the waitlist behind it.',
         'x-njia-access': 'passenger',
         security: [{ bearerAuth: [] }],
         requestBody: jsonBody(ref('QuoteRequest')),
@@ -145,6 +145,7 @@ export const openApiDocument = {
           200: okJson('The quote.', ref('Quote')),
           400: errorResponse,
           401: errorResponse,
+          409: errorResponse,
           429: errorResponse,
         },
       },
@@ -1253,6 +1254,7 @@ export const openApiDocument = {
         properties: {
           phone: { type: 'string', description: 'Kenyan mobile in any common form; normalised to E.164.' },
           role: { type: 'string', enum: ['passenger', 'driver'], default: 'passenger' },
+          inviteCode: { type: 'string', description: 'The pilot\u2019s registration gate: needed the first time a passenger signs up while PILOT_INVITE_MODE=code. Existing phones ignore it; drivers are recruited offline.' },
         },
       },
       OtpVerify: {

@@ -28,6 +28,12 @@ const schema = z.object({
   RATE_LIMIT_WEBHOOK_MAX: z.coerce.number().int().positive().default(600),
   /** First-response target for a safety incident, in seconds. */
   INCIDENT_SLA_SECONDS: z.coerce.number().int().positive().default(60),
+  /** The controlled pilot's scope. 'off' serves all of Nairobi; 'zones'
+   *  geofences quotes — origin AND destination must sit inside a seeded zone. */
+  SERVICE_AREA_MODE: z.enum(['off', 'zones']).default('off'),
+  /** 'open' lets any phone register; 'code' means invite-only passengers. */
+  PILOT_INVITE_MODE: z.enum(['open', 'code']).default('open'),
+  PILOT_INVITE_CODES: z.string().default(''),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('false'),
   LOG_LEVEL: z.string().default('log'),
 });

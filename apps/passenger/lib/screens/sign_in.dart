@@ -24,7 +24,9 @@ class SignInScreen extends StatefulWidget {
 class _SignInScreenState extends State<SignInScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
+  final _invite = TextEditingController();
   bool _stagePhone = true;
+  bool _inviteWanted = false;
   bool _busy = false;
   String? _error;
 
@@ -35,7 +37,10 @@ class _SignInScreenState extends State<SignInScreen> {
     });
     try {
       if (_stagePhone) {
-        await widget.session.api.requestOtp(_phone.text);
+        await widget.session.api.requestOtp(
+          _phone.text,
+          inviteCode: _invite.text,
+        );
         setState(() => _stagePhone = false);
       } else {
         final s = await widget.session.api.verifyOtp(
@@ -47,6 +52,10 @@ class _SignInScreenState extends State<SignInScreen> {
         widget.onSignedIn();
       }
     } on ApiException catch (e) {
+      // The pilot's gate: the core asks for an invitation, the field appears.
+      if (e.code == 'INVITE_REQUIRED' || e.code == 'INVALID_INVITE') {
+        setState(() => _inviteWanted = true);
+      }
       setState(() => _error = e.message);
     } on NetworkException catch (e) {
       setState(() => _error = 'Cannot reach Njia: ${e.message}');
@@ -59,6 +68,7 @@ class _SignInScreenState extends State<SignInScreen> {
   void dispose() {
     _phone.dispose();
     _code.dispose();
+    _invite.dispose();
     super.dispose();
   }
 
@@ -99,6 +109,16 @@ class _SignInScreenState extends State<SignInScreen> {
                         hintText: '0712 345 678',
                       ),
                     ),
+                    if (_inviteWanted && _stagePhone) ...[
+                      const SizedBox(height: Wayline.spaceMd),
+                      TextField(
+                        controller: _invite,
+                        decoration: const InputDecoration(
+                          labelText: 'Invite code',
+                          hintText: 'From whoever invited you',
+                        ),
+                      ),
+                    ],
                     if (!_stagePhone) ...[
                       const SizedBox(height: Wayline.spaceMd),
                       TextField(

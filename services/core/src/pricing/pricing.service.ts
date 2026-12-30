@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { FareRule, Place, Quote, createQuote, validateFareRule } from '@njia/domain';
 import { z } from 'zod';
 import { AuditService } from '../common/audit.js';
+import { ConfigService } from '../config/env.js';
+import { distanceMeters } from '../common/geo.js';
 import { AuthUser } from '../common/auth.decorators.js';
 import { badRequest, conflict } from '../common/errors.js';
 import { DB } from '../db/db.js';
@@ -43,6 +45,7 @@ export class PricingService {
     @Inject(DB) private readonly db: Db,
     private readonly map: MapProvider,
     private readonly audit: AuditService,
+    private readonly config: ConfigService,
   ) {}
 
   async activeRule(): Promise<FareRule> {
@@ -174,8 +177,30 @@ export class PricingService {
     return res.rows.map((r) => ({ id: r.id, name: r.name, lat: r.lat, lng: r.lng, zoneName: r.zone_name, accessible: r.accessible, litAtNight: r.lit_at_night }));
   }
 
+  /**
+   * The pilot's geofence: when SERVICE_AREA_MODE=zones, both ends of the ride
+   * must sit inside a seeded zone. Outside is not an error to apologise for —
+   * it is an honest "not yet in your area" with the waitlist behind it.
+   */
+  private async assertInsideServiceArea(body: QuoteRequestBody): Promise<void> {
+    if (this.config.get('SERVICE_AREA_MODE') !== 'zones') {
+      return;
+    }
+    const zones = (await this.db.query<{ lat: number; lng: number; radius_m: number }>('select lat, lng, radius_m from zones')).rows;
+    const inside = (p: { lat: number; lng: number }) =>
+      zones.some((z) => distanceMeters(z.lat, z.lng, p.lat, p.lng) <= z.radius_m);
+    if (!inside(body.origin) || !inside(body.destination)) {
+      throw conflict(
+        'SERVICE_AREA',
+        'Njia is not running in your area yet. Join the waitlist and we will text you when we launch there.',
+        { waitlist: true },
+      );
+    }
+  }
+
   /** Produces the itemised "receipt before the ride" and stores it for the booking gate. */
   async quote(passenger: AuthUser, body: QuoteRequestBody): Promise<Quote> {
+    await this.assertInsideServiceArea(body);
     const rule = await this.activeRule();
     const estimate = await this.map.estimateRoute(body.origin, body.destination);
     const quote = createQuote({

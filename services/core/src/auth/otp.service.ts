@@ -4,7 +4,7 @@ import { ConfigService } from '../config/env.js';
 import { DB } from '../db/db.js';
 import type { Db } from '../db/db.js';
 
-import { badRequest, unauthorized } from '../common/errors.js';
+import { badRequest, forbidden, unauthorized } from '../common/errors.js';
 import { sha256 } from '../common/jwt.js';
 import { Role } from '../common/auth.decorators.js';
 import { newId } from '../common/ids.js';
@@ -36,7 +36,26 @@ export class OtpService {
     private readonly config: ConfigService,
   ) {}
 
-  async request(phone: string, role: Role): Promise<{ expiresInSeconds: number; retryAfterSeconds: number }> {
+  async request(phone: string, role: Role, inviteCode?: string): Promise<{ expiresInSeconds: number; retryAfterSeconds: number }> {
+    // The pilot's registration gate: passengers join by invitation while the
+    // fleet is small. Existing phones always sign straight back in.
+    if (role === 'passenger' && this.config.get('PILOT_INVITE_MODE') === 'code') {
+      const existing = await this.findUser(phone);
+      if (!existing) {
+        const codes = (this.config.get('PILOT_INVITE_CODES') ?? '')
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        if (codes.length > 0) {
+          if (!inviteCode) {
+            throw forbidden('INVITE_REQUIRED', 'Njia is invite-only for now. Enter your invite code to join.');
+          }
+          if (!codes.includes(inviteCode.trim())) {
+            throw forbidden('INVALID_INVITE', 'That invite code is not valid. Check it with whoever invited you.');
+          }
+        }
+      }
+    }
     const recent = await this.db.query<{ n: string }>('select count(*)::text as n from otp_codes c join users u on u.id = c.user_id where u.phone = $1 and c.created_at > now() - interval \'1 minute\'', [phone]);
     if (Number(recent.rows[0]?.n ?? 0) >= OTP_RATE_LIMIT_PER_MINUTE) throw badRequest('OTP_RATE_LIMITED', 'Too many codes requested. Wait a minute and try again.');
     const user = await this.findOrCreateUser(phone, role);
