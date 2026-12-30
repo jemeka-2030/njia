@@ -9,12 +9,13 @@ _Honest inventory: what exists, what is verified, what is not. Updated 2026-12-2
 | `packages/design-tokens` | Wayline colour/type/space/motion tokens; four time-of-day moods; CSS + Dart generators; also styles the core's status page | 42 tests: WCAG AA contrast for every mood, motion ≤ 250 ms, touch-target minimums, generator output equals the committed Dart — in the package **and** as shipped in the Flutter kit |
 | `packages/domain` | Pure business rules: money, itemised fares, fingerprinted quotes, fare-change explanation, trip state machine, pickup PIN, eligibility, fair-queue ranking, offer chain, rest guard, double-entry ledger | 151 tests |
 | `packages/contracts` | The OpenAPI 3.1 document (41 routes) and the event schemas for the four outbox topics | 11 tests: every $ref resolves, every component is reachable, no dead weight — and the zod event schemas are proven structurally equal to the JSON Schemas published in the document |
+| `packages/api_client` (Dart) | The typed client for the whole API: token handling with one silent refresh, the realtime `/rt` channel with reconnection, every model the screens read | 7 tests against a scripted HTTP core, incl. the 401-refresh-retry and the error envelope |
 | `services/core` | NestJS 12 ESM API over PostgreSQL: OTP auth, rotating refresh tokens, drivers, GPS ingest, pricing, trips, dispatch, payments, ledger, refunds, payouts, SOS incidents, staff read endpoints, real-time, outbox, rate limiting, audit log, a status page at `/` and the contract at `/v1/openapi.json` | 70 tests against a real embedded **PostgreSQL 18.7** |
 | `apps/console` (Next.js 15) | The operations console, styled by the generated Wayline CSS: live wall, incident room with the SLA clock, driver desk, money desk (refunds, payouts, ledger), audit viewer | Build + typecheck in CI; **driven in a real browser** against the running core: sign-in, every desk rendering live data, an incident picked up and resolved, a refund and a payout posted through the forms and settled by the signed callback, every step visible in the audit viewer |
 | `packages/ui_kit` (Flutter 3.50.4) | Wayline themes built from generated tokens: one palette per mood, `Ribbon`, `formatKes` | 15 tests: every mood meets WCAG AA on its surfaces in Dart too; each colour role is wired to its token; the ribbon announces its progress to screen readers and refuses a progress outside 0–1 |
-| `apps/passenger`, `apps/driver` | Minimal themed screens ("Wapi?", take-home dashboard) | 4 + 3 tests: colours follow the mood of the hour, and the layout survives a 360 dp phone at double text size |
+| `apps/passenger`, `apps/driver` | The real vertical slice: sign-in, stage picker → itemised quote → book → live trip with PIN (passenger); online toggle, offer sheet with countdown, accept, arrive, PIN pad, complete (driver), resume via `GET /v1/trips/active` | 1 + 1 end-to-end widget tests that drive the whole flow against a scripted core; Android platform folders in place |
 
-Total: **274 Node tests and 22 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI. The console adds no automated tests yet — its verification is the build, the typecheck and the browser drill recorded above.
+Total: **276 Node tests and 46 Flutter tests**, all green locally with the same Flutter 3.50.4 CI pins, and in CI. The console adds no automated tests yet — its verification is the build, the typecheck and the browser drill recorded above.
 
 ### What the core tests prove (not just exercise)
 
@@ -52,7 +53,7 @@ Total: **274 Node tests and 22 Flutter tests**, all green locally with the same 
 | Component | State | How it gets verified |
 |---|---|---|
 | `infra/Dockerfile.core`, `infra/docker-compose.yml` | Conventional multi-stage build and Postgres+PostGIS compose | Manual: `docker compose -f infra/docker-compose.yml up --build` (no Docker in the authoring sandbox) |
-| `apps/passenger`, `apps/driver` on a device | No platform folders yet — run `flutter create .` inside each app to add them | Build and run on an Android device/emulator |
+| `apps/passenger`, `apps/driver` on a device | Platform folders exist; debug APKs build in CI (`apk` workflow) but have never been installed on real hardware | Sideload the APK from a workflow run and drive a trip |
 | Local database without Docker (`npm run db:start`, embedded PostgreSQL) | Start → stop → start keeps its data on disk and the running API reconnects | Only exercised on this Linux sandbox; not on macOS or Windows |
 
 ## Not built yet

@@ -1,0 +1,49 @@
+name: apk
+
+# Installable Android packages. Trigger it from Actions → "Build APKs" → run
+# workflow; the artifacts land on the run page, ready to sideload. Debug
+# builds: they run against the development core (fixed OTP code, mock
+# providers) and are not for distribution.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: APK (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [passenger, driver]
+        include:
+          - app: passenger
+            label: Njia passenger
+          - app: driver
+            label: Njia driver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - name: Build debug APK
+        working-directory: apps/${{ matrix.app }}
+        run: flutter pub get && flutter build apk --debug
+      - name: Rename
+        run: mv apps/${{ matrix.app }}/build/app/outputs/flutter-apk/app-debug.apk njia-${{ matrix.app }}-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }} (debug APK)
+          path: njia-${{ matrix.app }}-debug.apk
+          retention-days: 30

@@ -4,6 +4,7 @@
 
 - Node 24 (ESM packages; Jest needs `--experimental-vm-modules`, already set in the scripts).
 - For the service: PostgreSQL 16+. Tests need no database — they boot an **embedded PostgreSQL 18** (binaries fetched from Maven Central on first run).
+- The apps point at the core with `NJIA_CORE_URL` (Android emulator default `http://10.0.2.2:4000`).
 - Flutter **3.50.4** (the version CI pins) is only needed to work on `packages/ui_kit`, `apps/passenger`, `apps/driver`.
 - Material comes from the `material_ui` package, not the SDK. Import `package:material_ui/material_ui.dart`; never `package:flutter/material.dart` — it is deprecated since Flutter 3.47 and, in this Flutter, is a *separate copy* of the library whose types do not mix with `material_ui`'s. CI runs the analyzer with `--fatal-infos`, so a deprecated import fails the build.
 
