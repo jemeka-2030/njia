@@ -198,4 +198,52 @@ describe('the money desk — refunds, payouts and the audit log', () => {
     await expect(t.db.query('update audit_log set detail = \'{}\'::jsonb where id = $1', [row[0].id])).rejects.toThrow(/append-only/);
     await expect(t.db.query('delete from audit_log where id = $1', [row[0].id])).rejects.toThrow(/append-only/);
   });
+  it('a driver requests a payout; staff approve; only the callback moves money', async () => {
+    const pax2 = await signup(t, 'passenger');
+    const seeker = await createDriver(t); // a clean wallet for the request flow
+
+    // Nothing due yet: the request is refused with the honest reason.
+    const none = await t.http().post('/v1/driver/payouts').set(bearer(seeker)).expect(409);
+    expect(none.body.error.code).toBe('NOTHING_DUE');
+
+    const { tripId, trip } = await completedTrip(t, pax2, seeker, 'mpesa');
+    const pay = await t.http().post(`/v1/trips/${tripId}/pay`).set(bearer(pax2)).expect(201);
+    const success = { providerTransactionId: `mock_${pay.body.intentId}`, status: 'SUCCESS' };
+    await webhook(t, JSON.stringify(success), sign(JSON.stringify(success)));
+    const due = trip.settlement.driverNetMinor;
+
+    // The driver asks; the money desk queue holds it as requested.
+    const request = await t.http().post('/v1/driver/payouts').set(bearer(seeker)).expect(201);
+    expect(request.body).toMatchObject({ driverId: seeker.userId, amountMinor: due, currency: 'KES', status: 'requested' });
+
+    // Velocity: one open request at a time, from the driver themselves only.
+    const again = await t.http().post('/v1/driver/payouts').set(bearer(seeker)).expect(409);
+    expect(again.body.error.code).toBe('PAYOUT_OPEN');
+    await t.http().post('/v1/driver/payouts').set(bearer(pax2)).expect(403);
+    expect((await auditRows(t, 'payout.request')).rows).toHaveLength(1);
+
+    // The wallet has not moved: a request promises nothing.
+    const mid = await t.http().get('/v1/driver/me').set(bearer(seeker)).expect(200);
+    expect(mid.body.wallet.payoutDueMinor).toBe(due);
+
+    // Approval starts the B2C transfer; a passenger cannot approve.
+    await t.http().post(`/v1/admin/payouts/${request.body.payoutId}/approve`).set(bearer(pax2)).expect(403);
+    const approved = await t.http().post(`/v1/admin/payouts/${request.body.payoutId}/approve`).set('Authorization', `Bearer ${admin}`).expect(200);
+    expect(approved.body).toMatchObject({ status: 'pending', amountMinor: due });
+    expect(approved.body.providerTransactionId).toBeTruthy();
+    expect((await auditRows(t, 'payout.approve')).rows).toHaveLength(1);
+
+    // Approving a payout that is no longer requested is refused.
+    const reApprove = await t.http().post(`/v1/admin/payouts/${request.body.payoutId}/approve`).set('Authorization', `Bearer ${admin}`).expect(409);
+    expect(reApprove.body.error.code).toBe('PAYOUT_NOT_REQUESTED');
+
+    // Only the verified callback moves the money, exactly once.
+    const callback = { kind: 'payout', providerTransactionId: approved.body.providerTransactionId, status: 'SUCCESS' };
+    const settled = (await webhook(t, JSON.stringify(callback), sign(JSON.stringify(callback)))).body;
+    expect(settled).toEqual({ received: true, status: 'paid' });
+    const after = await t.http().get('/v1/driver/me').set(bearer(seeker)).expect(200);
+    expect(after.body.wallet.payoutDueMinor).toBe(0);
+    expect(await trialBalance()).toBe(0);
+  });
+
 });

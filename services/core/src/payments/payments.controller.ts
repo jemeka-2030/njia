@@ -20,6 +20,8 @@ const PayoutBody = z.object({
   amountMinor: z.number().int().positive().optional(),
 });
 
+const PayoutId = z.string().regex(/^payout_[a-z0-9]{6,24}$/);
+
 @Controller('v1')
 export class PaymentsController {
   constructor(
@@ -56,5 +58,21 @@ export class PaymentsController {
   @Post('admin/payouts')
   payout(@Req() req: RequestWithUser, @Body(new ZodPipe(PayoutBody)) body: { driverId: string; amountMinor?: number }) {
     return this.payouts.initiate(req.user!, body);
+  }
+
+  /** The approval that starts the B2C transfer for a driver's request. */
+  @Roles('admin', 'finance')
+  @HttpCode(200)
+  @Post('admin/payouts/:payoutId/approve')
+  approvePayout(@Req() req: RequestWithUser, @Param('payoutId', new ZodPipe(PayoutId)) payoutId: string) {
+    return this.payouts.approve(req.user!, payoutId);
+  }
+
+  /** The driver asks for what they are owed; the money desk decides. */
+  @Roles('driver')
+  @HttpCode(201)
+  @Post('driver/payouts')
+  requestPayout(@Req() req: RequestWithUser) {
+    return this.payouts.request(req.user!);
   }
 }

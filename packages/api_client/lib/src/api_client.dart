@@ -202,6 +202,21 @@ class NjiaApi {
   Future<void> deletePlace(String placeId) =>
       _deleteJson('/v1/places/$placeId');
 
+  // ---------- payments ----------
+
+  /// Starts the M-Pesa payment for a completed trip. The trip is `pending`
+  /// — the honest state — until the core confirms the provider callback.
+  Future<PayIntent> payTrip(String tripId) async {
+    final body = await _postJson('/v1/trips/$tripId/pay', const {});
+    final m = body as Map<String, dynamic>;
+    return PayIntent(
+      intentId: m['intentId'] as String,
+      amountMinor: m['amountMinor'] as int,
+      currency: m['currency'] as String? ?? 'KES',
+      status: m['status'] as String?,
+    );
+  }
+
   // ---------- driver ----------
 
   Future<DriverSummary> driverSummary() async {
@@ -212,6 +227,19 @@ class NjiaApi {
   Future<DriverSummary> setAvailability(bool online) async {
     final body = await _postJson('/v1/driver/availability', {'online': online});
     return _summary(body as Map<String, dynamic>);
+  }
+
+  /// Ask the money desk for what the driver is owed. The request waits in the
+  /// queue as `requested` — staff approval starts the transfer.
+  Future<PayoutRequest> requestPayout() async {
+    final body = await _postJson('/v1/driver/payouts', const {});
+    final m = body as Map<String, dynamic>;
+    return PayoutRequest(
+      payoutId: m['payoutId'] as String,
+      amountMinor: m['amountMinor'] as int,
+      currency: m['currency'] as String? ?? 'KES',
+      status: m['status'] as String,
+    );
   }
 
   /// The week's take-home: per-day nets and the trips behind them.

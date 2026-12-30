@@ -22,6 +22,9 @@ export interface OperationSpec {
   responses: Record<string, unknown>;
 }
 
+function pathParam(name: string, description: string) {
+  return { name, in: 'path', required: true, schema: { type: 'string' }, description };
+}
 const okJson = (description: string, schema: unknown) => ({
   description,
   content: { 'application/json': { schema } },
@@ -588,6 +591,83 @@ export const openApiDocument = {
         },
       },
     },
+    '/v1/admin/fare-rules': {
+      get: {
+        summary: 'The fare-rule timeline: every version with its status',
+        'x-njia-access': 'admin',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          200: okJson('Every version, newest first.', {
+            type: 'array',
+            items: { $ref: '#/components/schemas/FareRuleVersion' },
+          }),
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+      post: {
+        summary: 'The Fare Studio schedules a new version of the fare rule',
+        description: 'Appends a version and trims the window of the one it replaces; quotes pick it up within the rule cache TTL (60 s bound). History before the new effectiveFrom is never touched.',
+        'x-njia-access': 'admin',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody(ref('ScheduleFareRule')),
+        responses: {
+          201: okJson('The new version.', ref('FareRuleVersion')),
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/fare-rules/rollback': {
+      post: {
+        summary: 'Bring back the previous version as a new version',
+        description: 'The timeline is append-only: a rollback schedules the replaced prices again, it does not edit history.',
+        'x-njia-access': 'admin',
+        security: [{ bearerAuth: [] }],
+        requestBody: jsonBody({
+          type: 'object',
+          properties: { effectiveFrom: { type: 'string', format: 'date-time' } },
+        }),
+        responses: {
+          200: okJson('The restored version.', ref('FareRuleVersion')),
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/driver/payouts': {
+      post: {
+        summary: "The driver asks for what they are owed",
+        description: "Creates a `requested` payout in the money desk's queue — one open request per driver. No money moves until staff approve, and then a verified provider callback.",
+        'x-njia-access': 'driver',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          201: okJson('The requested payout.', ref('PayoutResult')),
+          401: errorResponse,
+          403: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/admin/payouts/{payoutId}/approve': {
+      post: {
+        summary: 'Staff approval: the step that starts the B2C transfer',
+        description: 'The amount is re-checked against the driver’s current position at approval time.',
+        'x-njia-access': 'admin · finance',
+        security: [{ bearerAuth: [] }],
+        parameters: [pathParam('payoutId', 'The payout id.')],
+        responses: {
+          200: okJson('The payout, now pending with the provider.', ref('PayoutResult')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
     '/v1/admin/drivers/{driverId}/verify': {
       post: {
         summary: 'Verify every pending document and activate a driver',
@@ -1054,6 +1134,37 @@ export const openApiDocument = {
           payableMinor: { type: 'integer', description: 'What the platform owes the driver.' },
           cashHeldMinor: { type: 'integer', description: 'Cash from trips the driver holds for the platform.' },
           payoutDueMinor: { type: 'integer', description: 'Payable minus cash held; negative means the driver owes the platform.' },
+        },
+      },
+      FareRuleVersion: {
+        type: 'object',
+        required: ['id', 'version', 'effectiveFrom', 'effectiveTo', 'status'],
+        properties: {
+          id: { type: 'string' },
+          version: { type: 'integer' },
+          effectiveFrom: { type: 'string', format: 'date-time' },
+          effectiveTo: { type: 'string', format: 'date-time', nullable: true },
+          status: { type: 'string', enum: ['scheduled', 'active', 'ended'] },
+        },
+      },
+      ScheduleFareRule: {
+        type: 'object',
+        description: 'Every field of a rule except id, version and the window — the server owns those.',
+        required: ['effectiveFrom', 'currency', 'baseFareMinor', 'perKmMinor', 'perMinuteMinor', 'minimumFareMinor', 'bookingLevyMinor', 'classes', 'quoteTtlSeconds', 'maxStops'],
+        properties: {
+          effectiveFrom: { type: 'string', format: 'date-time' },
+          currency: { type: 'string', enum: ['KES'] },
+          baseFareMinor: { type: 'integer' },
+          perKmMinor: { type: 'integer' },
+          perMinuteMinor: { type: 'integer' },
+          minimumFareMinor: { type: 'integer' },
+          bookingLevyMinor: { type: 'integer' },
+          classes: { type: 'object', additionalProperties: true },
+          night: { type: 'object', additionalProperties: true },
+          waiting: { type: 'object', additionalProperties: true },
+          discountBps: { type: 'integer' },
+          quoteTtlSeconds: { type: 'integer' },
+          maxStops: { type: 'integer' },
         },
       },
       DriverEarnings: {

@@ -33,6 +33,8 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   DriverSummary? _me;
   DriverEarnings? _week;
+  bool _requestingPayout = false;
+  String? _payoutNote;
   bool _working = false;
   String? _error;
   Timer? _offerPoll;
@@ -123,6 +125,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // A failed poll is a lost tick, not a lost app.
     } on NetworkException {
       // Offline ticks are skipped; the next poll tries again.
+    }
+  }
+
+  /// The driver asks the money desk for what they are owed. Staff approve;
+  /// the provider pays; the wallet settles when the callback says so.
+  Future<void> _requestPayout() async {
+    setState(() {
+      _requestingPayout = true;
+      _payoutNote = null;
+    });
+    try {
+      final request = await widget.session.api.requestPayout();
+      if (!mounted) {
+        return;
+      }
+      setState(
+        () => _payoutNote =
+            'Requested ${formatKes(request.amountMinor)}. The money desk approves it, then M-Pesa sends it.',
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _payoutNote = e.message);
+      }
+    } on NetworkException catch (e) {
+      if (mounted) {
+        setState(() => _payoutNote = 'Cannot reach Njia: ${e.message}');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _requestingPayout = false);
+      }
     }
   }
 
@@ -319,6 +352,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             me.wallet.cashHeldMinor,
                           ),
                           _walletRow(t, 'Verified', me.status),
+                          if (me.wallet.payoutDueMinor > 0)
+                            Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: TextButton(
+                                onPressed: _requestingPayout
+                                    ? null
+                                    : _requestPayout,
+                                child: Text(
+                                  _requestingPayout
+                                      ? 'Requesting…'
+                                      : 'Request payout',
+                                ),
+                              ),
+                            ),
+                          if (_payoutNote != null)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: Wayline.spaceSm,
+                              ),
+                              child: Text(
+                                _payoutNote!,
+                                style: t.bodySmall?.copyWith(
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),

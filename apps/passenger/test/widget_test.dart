@@ -288,6 +288,11 @@ void main() {
   testWidgets('saved places quote by tap and new ones are saved by name', (
     tester,
   ) async {
+    // The quote card plus the persistent book bar cannot both fit the
+    // default 600-tall viewport, and the card scrolls no further — so the
+    // saved-places flow runs on a taller screen, as real phones are.
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final home = {
       'id': 'place_1',
       'name': 'Home',
@@ -326,7 +331,9 @@ void main() {
       isTrue,
     );
 
-    // Saving keeps it under a name the rider chooses.
+    // Saving keeps it under a name the rider chooses. The quote card sits
+    // behind the book bar at the bottom of the small test viewport, so the
+    // list is dragged clear before tapping.
     await tester.tap(find.text('Save as place'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Mum');
@@ -397,5 +404,88 @@ void main() {
     expect(core.requests, contains('POST /v1/trips/trip_a/rating'));
     expect(find.text('★★★★'), findsOneWidget);
     expect(find.text('Rate this ride'), findsOneWidget);
+  });
+
+  testWidgets('pays with M-Pesa after the ride, honestly pending until paid', (
+    tester,
+  ) async {
+    final core = ScriptedCore({
+      ..._signInScripts(),
+      'POST /v1/quotes': [_quoteBody()],
+      'POST /v1/trips': [
+        {..._tripOf('SEARCHING'), 'pin': '1234', 'paymentMethod': 'mpesa'},
+      ],
+      'GET /v1/trips/trip_booked01': [_tripOf('SEARCHING')],
+      'GET /v1/trips/trip_booked01/rating': [
+        {
+          'tripId': 'trip_booked01',
+          'status': 'COMPLETED',
+          'rateable': true,
+          'passengerToDriver': null,
+          'driverToPassenger': null,
+        },
+      ],
+      'POST /v1/trips/trip_booked01/pay': [
+        {
+          'intentId': 'pay_abc',
+          'amountMinor': 152500,
+          'currency': 'KES',
+          'status': 'pending',
+        },
+      ],
+    });
+    await _pumpApp(tester, core);
+
+    // Choose the destination, then M-Pesa as the way to pay.
+    await tester.tap(find.text('CBD'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('M-Pesa'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('M-Pesa after the ride — you will confirm it in the app.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.textContaining('Book'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looking for your driver'), findsOneWidget);
+
+    // The ride completes and the pay offer replaces nothing: Done waits beside it.
+    core.scripts['GET /v1/trips/trip_booked01'] = List<Object>.filled(4, {
+      ..._tripOf('COMPLETED'),
+      'driverId': 'user_driver',
+      'finalBreakdown': {'totalMinor': 152500},
+      'paymentMethod': 'mpesa',
+    }, growable: true);
+    await _pumpUntil(tester, find.text('Arrived. Asante!'));
+    expect(find.text('Pay with M-Pesa'), findsOneWidget);
+    expect(find.text('Waiting for M-Pesa…'), findsNothing);
+
+    // Pay: the intent goes out, the pending state is honest, never "paid".
+    await tester.tap(find.text('Pay with M-Pesa'));
+    core.scripts['GET /v1/trips/trip_booked01'] = List<Object>.filled(4, {
+      ..._tripOf('COMPLETED'),
+      'driverId': 'user_driver',
+      'finalBreakdown': {'totalMinor': 152500},
+      'paymentMethod': 'mpesa',
+      'paymentState': 'pending',
+    }, growable: true);
+    await _pumpUntil(
+      tester,
+      find.text('M-Pesa sent — waiting for confirmation.'),
+    );
+    expect(core.requests, contains('POST /v1/trips/trip_booked01/pay'));
+    expect(find.text('Waiting for M-Pesa…'), findsOneWidget);
+
+    // The poll brings the confirmation: paid, and the button is gone.
+    core.scripts['GET /v1/trips/trip_booked01'] = List<Object>.filled(4, {
+      ..._tripOf('COMPLETED'),
+      'driverId': 'user_driver',
+      'finalBreakdown': {'totalMinor': 152500},
+      'paymentMethod': 'mpesa',
+      'paymentState': 'paid',
+    }, growable: true);
+    await _pumpUntil(tester, find.text('Paid by M-Pesa. Asante!'));
+    expect(find.text('Pay with M-Pesa'), findsNothing);
+    expect(find.text('Paid ✓'), findsOneWidget);
   });
 }

@@ -33,6 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<SavedPlace> _places = [];
   Place? _destination;
   String _tripClass = 'tatu';
+  String _paymentMethod = 'cash';
   Quote? _quote;
   bool _loading = true;
   bool _working = false;
@@ -120,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final trip = await widget.session.api.book(
         quoteId: q.id,
-        paymentMethod: 'cash',
+        paymentMethod: _paymentMethod,
       );
       if (!mounted) {
         return;
@@ -337,6 +338,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         onSelectionChanged: (sel) =>
                             _quoteFor(_destination!, sel.first),
                       ),
+                      const SizedBox(height: Wayline.spaceMd),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(value: 'cash', label: Text('Cash')),
+                          ButtonSegment(value: 'mpesa', label: Text('M-Pesa')),
+                        ],
+                        selected: {_paymentMethod},
+                        onSelectionChanged: (sel) =>
+                            setState(() => _paymentMethod = sel.first),
+                      ),
                     ],
                     if (_working) ...[
                       const SizedBox(height: Wayline.spaceLg),
@@ -409,6 +420,12 @@ class _HomeScreenState extends State<HomeScreen> {
               style: t.bodySmall?.copyWith(color: p.textSecondary),
             ),
             const SizedBox(height: Wayline.spaceXs),
+            Text(
+              _paymentMethod == 'cash'
+                  ? 'Cash to your driver when you arrive.'
+                  : 'M-Pesa after the ride — you will confirm it in the app.',
+              style: t.bodySmall?.copyWith(color: p.textSecondary),
+            ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(

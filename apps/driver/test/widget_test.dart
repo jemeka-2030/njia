@@ -462,4 +462,63 @@ void main() {
     expect(core.requests, isNot(contains('POST /v1/driver/availability')));
     expect(find.textContaining('You need to rest'), findsOneWidget);
   });
+
+  testWidgets('requests a payout when the wallet owes the driver', (
+    tester,
+  ) async {
+    final core = ScriptedCore(
+      {
+        'POST /v1/auth/otp/request': [
+          {'expiresInSeconds': 300, 'retryAfterSeconds': 30},
+        ],
+        'POST /v1/auth/otp/verify': [
+          {
+            'user': {
+              'id': 'user_driver',
+              'phone': '+254722000002',
+              'role': 'driver',
+            },
+            'accessToken': 'at',
+            'refreshToken': 'rt',
+          },
+        ],
+        'POST /v1/driver/payouts': [
+          {
+            'payoutId': 'payout_1',
+            'driverId': 'user_driver',
+            'amountMinor': 234000,
+            'currency': 'KES',
+            'status': 'requested',
+          },
+        ],
+      },
+      fallback: {
+        'GET /v1/driver/me': _me, // payoutDueMinor: 234000
+        'GET /v1/driver/offer': {'offer': null},
+      },
+    );
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      NjiaDriverApp(
+        hour: 9,
+        coreUrl: 'http://core.test',
+        httpClient: core.client,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '0722000002');
+    await tester.tap(find.text('Send code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '4747');
+    await tester.tap(find.text('Verify'));
+    await tester.pumpAndSettle();
+
+    // Something is owed: the request button says so, and says what happens.
+    await tester.tap(find.text('Request payout'));
+    await tester.pumpAndSettle();
+    expect(core.requests, contains('POST /v1/driver/payouts'));
+    expect(find.textContaining('Requested KSh 2,340'), findsOneWidget);
+    expect(find.textContaining('The money desk approves it'), findsOneWidget);
+  });
 }

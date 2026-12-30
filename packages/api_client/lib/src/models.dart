@@ -490,3 +490,37 @@ class DriverDocuments {
   /// Required types with nothing on file — the driver's to-do list.
   final List<String> missing;
 }
+
+// ---------- payments and payouts (Phase 8) ----------
+
+/// An M-Pesa payment intent: started, not paid. Nothing is owed to anyone
+/// until the core confirms — the trip's `paymentState` is the truth.
+class PayIntent {
+  PayIntent({
+    required this.intentId,
+    required this.amountMinor,
+    required this.currency,
+    this.status,
+  });
+
+  final String intentId;
+  final int amountMinor;
+  final String currency;
+  final String? status;
+}
+
+/// The driver's own payout request: queued for the money desk to approve.
+/// Nothing moves until staff approve and the provider confirms.
+class PayoutRequest {
+  PayoutRequest({
+    required this.payoutId,
+    required this.amountMinor,
+    required this.currency,
+    required this.status,
+  });
+
+  final String payoutId;
+  final int amountMinor;
+  final String currency;
+  final String status;
+}

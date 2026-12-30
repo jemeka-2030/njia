@@ -15,7 +15,7 @@ export interface PayoutRow {
   driver_id: string;
   amount_minor: number;
   currency: string;
-  status: 'pending' | 'paid' | 'failed';
+  status: 'requested' | 'pending' | 'paid' | 'failed';
   provider: string;
   provider_transaction_id: string | null;
   initiated_by: string;
@@ -53,6 +53,64 @@ export class PayoutsService {
     private readonly trips: TripsService,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * The driver asks for what they are owed. The request sits in the money
+   * desk's queue as `requested` — no provider is called, no money moves, until
+   * staff approve it. One open request per driver at a time: the queue cannot
+   * be stacked.
+   */
+  async request(driver: AuthUser): Promise<Record<string, unknown>> {
+    return this.db.tx(async (q) => {
+      const row = (await q<{ user_id: string }>('select user_id from drivers where user_id = $1 for update', [driver.userId])).rows[0];
+      if (!row) throw notFound('Driver');
+      const open = (await q<{ id: string }>("select id from payouts where driver_id = $1 and status in ('requested', 'pending') for update", [driver.userId])).rows[0];
+      if (open) throw conflict('PAYOUT_OPEN', 'You already have a payout in the queue. It must finish first.');
+      const position = await driverPosition(q, driver.userId);
+      if (position.dueMinor <= 0) throw conflict('NOTHING_DUE', 'Nothing to pay out yet — net of the cash you hold, the platform owes you nothing.');
+      const payoutId = newId('payout');
+      await q(
+        "insert into payouts (id, driver_id, amount_minor, currency, status, provider, initiated_by) values ($1,$2,$3,'KES','requested','manual',$4)",
+        [payoutId, driver.userId, position.dueMinor, driver.userId],
+      );
+      await this.audit.write(q, {
+        actor: driver,
+        action: 'payout.request',
+        subjectType: 'payout',
+        subjectId: payoutId,
+        detail: { driverId: driver.userId, amountMinor: position.dueMinor, dueMinor: position.dueMinor },
+      });
+      return { payoutId, driverId: driver.userId, amountMinor: position.dueMinor, currency: 'KES', status: 'requested' };
+    });
+  }
+
+  /**
+   * Staff approval: the step that actually starts the B2C transfer. The
+   * amount is re-checked against the driver's current position at approval
+   * time — a request can go stale between the driver tapping and the desk
+   * approving.
+   */
+  async approve(actor: AuthUser, payoutId: string): Promise<Record<string, unknown>> {
+    return this.db.tx(async (q) => {
+      const payout = (await q<PayoutRow>('select * from payouts where id = $1 for update', [payoutId])).rows[0];
+      if (!payout) throw notFound('Payout');
+      if (payout.status !== 'requested') throw conflict('PAYOUT_NOT_REQUESTED', 'Only a requested payout can be approved.');
+      const position = await driverPosition(q, payout.driver_id);
+      if (payout.amount_minor > position.dueMinor) {
+        throw conflict('EXCEEDS_DUE', 'The requested payout now exceeds what the driver is owed.', { dueMinor: position.dueMinor, requestedMinor: payout.amount_minor });
+      }
+      const providerPayout = await this.provider.createPayout({ payoutId, driverId: payout.driver_id, amountMinor: payout.amount_minor, currency: payout.currency });
+      await q("update payouts set status = 'pending', provider = $2, provider_transaction_id = $3, updated_at = now() where id = $1", [payoutId, this.provider.name, providerPayout.providerTransactionId]);
+      await this.audit.write(q, {
+        actor,
+        action: 'payout.approve',
+        subjectType: 'payout',
+        subjectId: payoutId,
+        detail: { driverId: payout.driver_id, amountMinor: payout.amount_minor, providerTransactionId: providerPayout.providerTransactionId, dueMinorAtApproval: position.dueMinor },
+      });
+      return { payoutId, driverId: payout.driver_id, amountMinor: payout.amount_minor, status: 'pending', provider: this.provider.name, providerTransactionId: providerPayout.providerTransactionId };
+    });
+  }
 
   /** Starts a payout to a driver. Amount defaults to everything they are owed. */
   async initiate(actor: AuthUser, input: { driverId: string; amountMinor?: number }): Promise<Record<string, unknown>> {

@@ -49,6 +49,8 @@ class _TripScreenState extends State<TripScreen> {
   bool _ratingChecked = false;
   bool _canRate = false;
   bool _rated = false;
+  bool _paying = false;
+  String? _payError;
 
   @override
   void initState() {
@@ -150,6 +152,30 @@ class _TripScreenState extends State<TripScreen> {
         }
       },
     );
+  }
+
+  /// Starts the M-Pesa payment. The trip goes to `pending` — the honest
+  /// state — and the poll brings the confirmed result.
+  Future<void> _pay() async {
+    setState(() {
+      _paying = true;
+      _payError = null;
+    });
+    try {
+      await widget.session.api.payTrip(widget.tripId);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _paying = false);
+      await _refresh();
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _payError = e.message;
+          _paying = false;
+        });
+      }
+    }
   }
 
   Future<void> _cancel() async {
@@ -270,6 +296,15 @@ class _TripScreenState extends State<TripScreen> {
                       ),
                       if (trip.finalTotalMinor != null)
                         _row(t, 'Total', formatKes(trip.finalTotalMinor!)),
+                      _row(t, 'Payment', switch (trip.paymentState) {
+                        'paid' => 'Paid ✓',
+                        'pending' => 'Waiting for M-Pesa…',
+                        'failed' => 'M-Pesa failed',
+                        _ =>
+                          trip.paymentMethod == 'mpesa'
+                              ? 'M-Pesa after the ride'
+                              : 'Cash to the driver',
+                      }),
                     ],
                   ),
                 ),
@@ -302,6 +337,13 @@ class _TripScreenState extends State<TripScreen> {
                 const SizedBox(height: Wayline.spaceLg),
                 Text(
                   _error!,
+                  style: t.bodyMedium?.copyWith(color: p.emergency),
+                ),
+              ],
+              if (_payError != null) ...[
+                const SizedBox(height: Wayline.spaceLg),
+                Text(
+                  _payError!,
                   style: t.bodyMedium?.copyWith(color: p.emergency),
                 ),
               ],
@@ -385,6 +427,21 @@ class _TripScreenState extends State<TripScreen> {
                 ),
                 const SizedBox(width: Wayline.spaceMd),
               ],
+              if (_needsMpesa(trip)) ...[
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _working || _paying ? null : _pay,
+                    child: Text(
+                      _paying
+                          ? 'Sending…'
+                          : trip.paymentState == 'failed'
+                          ? 'Try again'
+                          : 'Pay with M-Pesa',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Wayline.spaceMd),
+              ],
               Expanded(
                 child: FilledButton(
                   onPressed: widget.onDone,
@@ -397,6 +454,11 @@ class _TripScreenState extends State<TripScreen> {
       ),
     );
   }
+
+  /// M-Pesa trips that have not been paid or are stuck get a pay button.
+  bool _needsMpesa(Trip trip) =>
+      trip.paymentMethod == 'mpesa' &&
+      (trip.paymentState == 'unpaid' || trip.paymentState == 'failed');
 
   ({String headline, String subline, double progress, bool showPin}) _viewModel(
     Trip trip,
@@ -434,8 +496,18 @@ class _TripScreenState extends State<TripScreen> {
       ),
       TripState.completed => (
         headline: 'Arrived. Asante!',
-        subline:
+        subline: switch (trip.paymentMethod == 'mpesa'
+            ? trip.paymentState
+            : 'cash') {
+          'cash' =>
             'Pay ${formatKes(trip.finalTotalMinor ?? trip.quotedMinor)} in cash to the driver.',
+          'pending' =>
+            'M-Pesa sent — waiting for confirmation. Keep the app open.',
+          'paid' => 'Paid by M-Pesa. Asante!',
+          'failed' => 'M-Pesa did not go through. Try paying again.',
+          _ =>
+            'Pay ${formatKes(trip.finalTotalMinor ?? trip.quotedMinor)} by M-Pesa when you are ready.',
+        },
         progress: 1,
         showPin: false,
       ),

@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { FareRule, Place, Quote, createQuote, validateFareRule } from '@njia/domain';
 import { z } from 'zod';
+import { AuditService } from '../common/audit.js';
 import { AuthUser } from '../common/auth.decorators.js';
-import { badRequest } from '../common/errors.js';
+import { badRequest, conflict } from '../common/errors.js';
 import { DB } from '../db/db.js';
 import type { Db } from '../db/db.js';
 
@@ -28,15 +29,141 @@ export async function activeFareRule(q: Db['query'], at = new Date()): Promise<F
   return validateFareRule({ ...row.rule, id: row.id, version: row.version });
 }
 
+/** The Fare Studio changes prices without an app release; the quote path
+ * reads the active rule through a short cache so a pricing pass costs one
+ * query per half-minute, and a scheduled version shows up in quotes within
+ * the TTL — the acceptance bound is 60 s. */
+const RULE_CACHE_TTL_MS = 30_000;
+
 @Injectable()
 export class PricingService {
+  private ruleCache: { rule: FareRule; at: number } | null = null;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly map: MapProvider,
+    private readonly audit: AuditService,
   ) {}
 
   async activeRule(): Promise<FareRule> {
-    return activeFareRule(this.db.query);
+    const hit = this.ruleCache;
+    if (hit && Date.now() - hit.at < RULE_CACHE_TTL_MS) {
+      return hit.rule;
+    }
+    const rule = await activeFareRule(this.db.query);
+    this.ruleCache = { rule, at: Date.now() };
+    return rule;
+  }
+
+  /** The Fare Studio (and the tests) drop the cache to activate immediately in-process. */
+  dropRuleCache(): void {
+    this.ruleCache = null;
+  }
+
+  /** Every version on the timeline, newest first, with its derived status. */
+  async fareRuleVersions(): Promise<Array<Record<string, unknown>>> {
+    const rows = (
+      await this.db.query<{ id: string; version: number; effective_from: Date; effective_to: Date | null }>(
+        'select id, version, effective_from, effective_to from fare_rules order by effective_from desc, version desc limit 100',
+      )
+    ).rows;
+    const now = Date.now();
+    return rows.map((r) => {
+      const from = new Date(r.effective_from).getTime();
+      const to = r.effective_to ? new Date(r.effective_to).getTime() : null;
+      return {
+        id: r.id,
+        version: r.version,
+        effectiveFrom: new Date(from).toISOString(),
+        effectiveTo: to === null ? null : new Date(to).toISOString(),
+        status: now < from ? 'scheduled' : to !== null && now >= to ? 'ended' : 'active',
+      };
+    });
+  }
+
+  /**
+   * The Fare Studio's one mutation: append a new version and trim the window
+   * of the rule it replaces. History before the new effectiveFrom is never
+   * touched; quotes made before the change keep their recorded version.
+   */
+  async scheduleRule(actor: AuthUser, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const fromMs = Date.parse(body.effectiveFrom as string);
+    if (Number.isNaN(fromMs)) throw badRequest('VALIDATION', 'effectiveFrom must be an ISO timestamp.');
+    if (fromMs < Date.now() - 60_000) throw badRequest('VALIDATION', 'effectiveFrom cannot be in the past.');
+    return this.db.tx(async (q) => {
+      const current = (await q<{ id: string; version: number; effective_from: Date; effective_to: Date | null; rule: FareRule }>(
+        'select id, version, effective_from, effective_to, rule from fare_rules order by effective_from desc, version desc limit 1 for update',
+      )).rows[0];
+      if (!current) throw conflict('NO_RULE', 'There is no rule to schedule a version against. Seed the reference data first.');
+      const currentFrom = new Date(current.effective_from).getTime();
+      if (currentFrom >= fromMs) {
+        throw conflict('SCHEDULE_CONFLICT', 'A version is already scheduled at or after that moment. Roll it back first, or schedule after it.');
+      }
+      const draft: FareRule = {
+        ...(body as unknown as Omit<FareRule, 'id' | 'version' | 'effectiveTo'>),
+        id: current.id,
+        version: current.version + 1,
+        effectiveFrom: body.effectiveFrom as string,
+      };
+      delete (draft as Partial<FareRule>).effectiveTo;
+      validateFareRule(draft);
+      await q('insert into fare_rules (id, version, effective_from, rule) values ($1, $2, $3, $4::jsonb)', [
+        draft.id,
+        draft.version,
+        new Date(fromMs),
+        JSON.stringify(draft),
+      ]);
+      // The replaced rule ends exactly where the new one begins.
+      await q('update fare_rules set effective_to = $3 where id = $1 and version = $2', [current.id, current.version, new Date(fromMs)]);
+      await this.audit.write(q, {
+        actor,
+        action: 'fare_rules.schedule',
+        subjectType: 'fare_rule',
+        subjectId: `${draft.id}#${draft.version}`,
+        detail: { replacesVersion: current.version, effectiveFrom: body.effectiveFrom },
+      });
+      this.ruleCache = null;
+      return { id: draft.id, version: draft.version, effectiveFrom: body.effectiveFrom, status: fromMs > Date.now() ? 'scheduled' : 'active' };
+    });
+  }
+
+  /**
+   * Rollback: the previous version's prices come back, as a NEW version —
+   * the timeline is append-only, history is never edited.
+   */
+  async rollbackRule(actor: AuthUser, body: { effectiveFrom?: string }): Promise<Record<string, unknown>> {
+    const fromMs = body.effectiveFrom ? Date.parse(body.effectiveFrom) : Date.now();
+    if (Number.isNaN(fromMs)) throw badRequest('VALIDATION', 'effectiveFrom must be an ISO timestamp.');
+    const from = body.effectiveFrom ?? new Date(fromMs).toISOString();
+    return this.db.tx(async (q) => {
+      const rows = (
+        await q<{ id: string; version: number; effective_from: Date; effective_to: Date | null; rule: FareRule }>(
+          'select id, version, effective_from, effective_to, rule from fare_rules order by effective_from desc, version desc limit 2',
+        )
+      ).rows;
+      if (rows.length < 2 || !rows[0].rule) throw conflict('NOTHING_TO_ROLL_BACK', 'There is no earlier version to return to.');
+      const [active, previous] = rows;
+      const prev = previous.rule;
+      const draft: FareRule = { ...prev, id: active.id, version: active.version + 1, effectiveFrom: from };
+      delete (draft as Partial<FareRule>).effectiveTo;
+      validateFareRule(draft);
+      await q('insert into fare_rules (id, version, effective_from, rule) values ($1, $2, $3, $4::jsonb)', [
+        draft.id,
+        draft.version,
+        new Date(fromMs),
+        JSON.stringify(draft),
+      ]);
+      await q('update fare_rules set effective_to = $3 where id = $1 and version = $2', [active.id, active.version, new Date(fromMs)]);
+      await this.audit.write(q, {
+        actor,
+        action: 'fare_rules.rollback',
+        subjectType: 'fare_rule',
+        subjectId: `${draft.id}#${draft.version}`,
+        detail: { rollsBackFrom: active.version, toPreviousVersion: previous.version, effectiveFrom: from },
+      });
+      this.ruleCache = null;
+      return { id: draft.id, version: draft.version, effectiveFrom: from, restoredFromVersion: previous.version, status: 'active' };
+    });
   }
 
   /** The stage picker: every seeded Stage with its zone, for the destination sheet. */
