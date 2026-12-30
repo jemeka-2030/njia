@@ -1,0 +1,421 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'errors.dart';
+import 'models.dart';
+
+export 'errors.dart';
+
+typedef OnTokensChanged = void Function(Tokens tokens);
+
+/// The Njia platform-core client.
+///
+/// One instance per app. [baseUrl] is the core's origin — for the Android
+/// emulator that is http://10.0.2.2:4000 (the host's loopback).
+///
+/// Tokens are the caller's: pass them in, persist whatever arrives through
+/// [onTokensChanged] (sign-in and every silent refresh both report there).
+/// A 401 triggers exactly one refresh-and-retry before the error surfaces.
+class NjiaApi {
+  NjiaApi({
+    required this.baseUrl,
+    Tokens? tokens,
+    OnTokensChanged? onTokensChanged,
+    http.Client? client,
+  }) : _client = client ?? http.Client(),
+       _tokens = tokens,
+       _onTokensChanged = onTokensChanged;
+
+  final Uri baseUrl;
+  final http.Client _client;
+  final OnTokensChanged? _onTokensChanged;
+  Tokens? _tokens;
+
+  bool get signedIn => _tokens != null;
+
+  /// The current tokens, for callers that open the realtime channel.
+  Tokens? get tokens => _tokens;
+
+  /// The app replaces tokens wholesale (sign-out, family revocation elsewhere).
+  void setTokens(Tokens? tokens) => _tokens = tokens;
+
+  // ---------- auth ----------
+
+  Future<void> requestOtp(String phone, {String role = 'passenger'}) =>
+      _postJson('/v1/auth/otp/request', {
+        'phone': phone,
+        'role': role,
+      }, auth: false);
+
+  Future<Session> verifyOtp({
+    required String phone,
+    required String code,
+    required String deviceId,
+    String platform = 'android',
+  }) async {
+    final body = await _postJson('/v1/auth/otp/verify', {
+      'phone': phone,
+      'code': code,
+      'deviceId': deviceId,
+      'platform': platform,
+    }, auth: false);
+    return Session(
+      user: _user(body['user'] as Map<String, dynamic>),
+      tokens: _adoptTokens(body),
+    );
+  }
+
+  /// Rotates the refresh token. The core returns only the new pair — the
+  /// signed-in identity does not change, so the app keeps its cached user.
+  Future<Tokens> refresh() async {
+    final t = _tokens;
+    if (t == null) throw ApiException(401, 'NO_SESSION', 'Not signed in.');
+    final body = await _postJson('/v1/auth/refresh', {
+      'refreshToken': t.refreshToken,
+    }, auth: false);
+    return _adoptTokens(body);
+  }
+
+  // ---------- reference ----------
+
+  Future<List<Stage>> stages() async {
+    final body = await _getJson('/v1/stages');
+    return [for (final s in body as List) _stage(s as Map<String, dynamic>)];
+  }
+
+  // ---------- passenger ----------
+
+  Future<Quote> quote({
+    required Place origin,
+    required Place destination,
+    String tripClass = 'tatu',
+  }) async {
+    final body = await _postJson('/v1/quotes', {
+      'origin': _place(origin),
+      'destination': _place(destination),
+      'tripClass': tripClass,
+    });
+    return _quote(body as Map<String, dynamic>);
+  }
+
+  Future<Trip> book({
+    required String quoteId,
+    required String paymentMethod,
+  }) async {
+    final body = await _postJson('/v1/trips', {
+      'quoteId': quoteId,
+      'paymentMethod': paymentMethod,
+    });
+    return _trip(body as Map<String, dynamic>);
+  }
+
+  /// The caller's live trip, if any — the resume point after a restart.
+  Future<Trip?> activeTrip() async {
+    final body = await _getJson('/v1/trips/active');
+    final raw = (body as Map<String, dynamic>)['trip'];
+    if (raw == null) return null;
+    return _trip(raw as Map<String, dynamic>, extra: body);
+  }
+
+  Future<Trip> trip(String tripId) async {
+    final body = await _getJson('/v1/trips/$tripId');
+    return _trip(body as Map<String, dynamic>);
+  }
+
+  Future<List<TripEvent>> tripEvents(String tripId, {int after = 0}) async {
+    final body = await _getJson('/v1/trips/$tripId/events?after=$after');
+    return [
+      for (final e in (body as Map<String, dynamic>)['events'] as List)
+        _event(e as Map<String, dynamic>),
+    ];
+  }
+
+  Future<Trip> cancelTrip(String tripId, {String reason = ''}) async {
+    final body = await _postJson('/v1/trips/$tripId/cancel', {
+      'reason': reason,
+    });
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<Trip> retryTrip(String tripId) async {
+    final body = await _postJson('/v1/trips/$tripId/retry', const {});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  // ---------- driver ----------
+
+  Future<DriverSummary> driverSummary() async {
+    final body = await _getJson('/v1/driver/me');
+    return _summary(body as Map<String, dynamic>);
+  }
+
+  Future<DriverSummary> setAvailability(bool online) async {
+    final body = await _postJson('/v1/driver/availability', {'online': online});
+    return _summary(body as Map<String, dynamic>);
+  }
+
+  Future<int> sendLocations(List<LocationPoint> points) async {
+    if (points.isEmpty) return 0;
+    final body = await _postJson('/v1/driver/locations', {
+      'points': [for (final p in points) p.toJson()],
+    });
+    return (body as Map<String, dynamic>)['accepted'] as int;
+  }
+
+  Future<DriverOffer?> currentOffer() async {
+    final body = await _getJson('/v1/driver/offer');
+    final raw = (body as Map<String, dynamic>)['offer'];
+    return raw == null ? null : _offer(raw as Map<String, dynamic>);
+  }
+
+  Future<Trip> acceptOffer(String offerId) async {
+    final body = await _postJson('/v1/offers/$offerId/accept', const {});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<void> declineOffer(String offerId) =>
+      _postJson('/v1/offers/$offerId/decline', const {});
+
+  Future<Trip> startPickup(String tripId) async {
+    final body = await _postJson('/v1/trips/$tripId/pickup', const {});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<Trip> arrive(String tripId) async {
+    final body = await _postJson('/v1/trips/$tripId/arrive', const {});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<Trip> startTrip(String tripId, String pin) async {
+    final body = await _postJson('/v1/trips/$tripId/start', {'pin': pin});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<Trip> completeTrip(String tripId) async {
+    final body = await _postJson('/v1/trips/$tripId/complete', const {});
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  Future<Trip> driverCancel(
+    String tripId, {
+    String reason = 'DRIVER_CANCELLED',
+  }) async {
+    final body = await _postJson('/v1/trips/$tripId/driver-cancel', {
+      'reason': reason,
+    });
+    return _trip(
+      (body as Map<String, dynamic>)['trip'] as Map<String, dynamic>,
+    );
+  }
+
+  // ---------- safety ----------
+
+  /// Raise an SOS on the caller's live trip.
+  Future<Map<String, dynamic>> sos(String tripId) =>
+      _postJson('/v1/trips/$tripId/sos', const {})
+          as Future<Map<String, dynamic>>;
+
+  // ---------- plumbing ----------
+
+  Future<dynamic> _getJson(String path) => _send('GET', path, null);
+
+  Future<dynamic> _postJson(
+    String path,
+    Map<String, dynamic> body, {
+    bool auth = true,
+  }) => _send('POST', path, body, auth: auth);
+
+  Future<dynamic> _send(
+    String method,
+    String path,
+    Map<String, dynamic>? body, {
+    bool auth = true,
+  }) async {
+    dynamic decode(http.Response res) => res.body.isEmpty
+        ? null
+        : (res.headers['content-type']?.contains('json') ?? false
+              ? _json(res.body)
+              : res.body);
+
+    final uri = baseUrl.replace(path: path);
+    Future<http.Response> send(String? token) => _client
+        .send(
+          http.Request(method, uri)
+            ..headers['content-type'] = 'application/json'
+            ..headers['accept'] = 'application/json'
+            ..body = body == null ? '' : _encode(body),
+        )
+        .then(http.Response.fromStream);
+
+    var res = await send(auth ? _tokens?.accessToken : null);
+    // One silent refresh-and-retry, only when we had tokens to refresh.
+    if (res.statusCode == 401 && auth && _tokens != null) {
+      await refresh();
+      res = await send(_tokens!.accessToken);
+    }
+    if (res.statusCode >= 400) throw _envelope(res);
+    return decode(res);
+  }
+
+  ApiException _envelope(http.Response res) {
+    try {
+      final body = _json(res.body) as Map<String, dynamic>;
+      final error = body['error'] as Map<String, dynamic>?;
+      if (error != null) {
+        return ApiException(
+          res.statusCode,
+          error['code'] as String? ?? 'REQUEST_FAILED',
+          error['message'] as String? ?? 'The core rejected the request.',
+          error['details'],
+        );
+      }
+    } catch (_) {
+      // fall through to the generic shape
+    }
+    return ApiException(
+      res.statusCode,
+      'REQUEST_FAILED',
+      'The core answered ${res.statusCode}.',
+    );
+  }
+
+  Tokens _adoptTokens(Map<String, dynamic> body) {
+    final t = Tokens.fromJson(body);
+    _tokens = t;
+    _onTokensChanged?.call(t);
+    return t;
+  }
+
+  String _encode(Object? o) => jsonEncode(o);
+
+  dynamic _json(String s) => jsonDecode(s);
+}
+
+// ---------- parsing ----------
+
+User _user(Map<String, dynamic> m) => User(
+  id: m['id'] as String,
+  phone: m['phone'] as String,
+  role: m['role'] as String,
+);
+
+Place _placeOf(Map<String, dynamic> m) => Place(
+  lat: (m['lat'] as num).toDouble(),
+  lng: (m['lng'] as num).toDouble(),
+  name: m['name'] as String?,
+  stageId: m['stageId'] as String?,
+);
+
+Map<String, dynamic> _place(Place p) => {
+  'lat': p.lat,
+  'lng': p.lng,
+  if (p.name != null) 'name': p.name,
+  if (p.stageId != null) 'stageId': p.stageId,
+};
+
+Stage _stage(Map<String, dynamic> m) => Stage(
+  id: m['id'] as String,
+  name: m['name'] as String,
+  lat: (m['lat'] as num).toDouble(),
+  lng: (m['lng'] as num).toDouble(),
+  zoneName: m['zoneName'] as String?,
+  accessible: m['accessible'] as bool? ?? false,
+  litAtNight: m['litAtNight'] as bool? ?? false,
+);
+
+Quote _quote(Map<String, dynamic> m) {
+  final breakdown = m['breakdown'] as Map<String, dynamic>;
+  return Quote(
+    id: m['id'] as String,
+    totalMinor: m['totalMinor'] as int,
+    currency: breakdown['currency'] as String? ?? 'KES',
+    lines: [
+      for (final l in breakdown['lines'] as List)
+        FareLine(
+          code: (l as Map<String, dynamic>)['code'] as String,
+          label: l['label'] as String? ?? '',
+          amountMinor: l['amountMinor'] as int,
+        ),
+    ],
+    issuedAt: DateTime.parse(m['issuedAt'] as String),
+    expiresAt: DateTime.parse(m['expiresAt'] as String),
+    fingerprint: m['fingerprint'] as String,
+  );
+}
+
+Trip _trip(Map<String, dynamic> m, {Map<String, dynamic>? extra}) => Trip(
+  id: m['id'] as String,
+  status: TripState.fromServer(m['status'] as String),
+  tripClass: m['tripClass'] as String,
+  pickup: _placeOf(m['pickup'] as Map<String, dynamic>),
+  destination: _placeOf(m['destination'] as Map<String, dynamic>),
+  quotedMinor: m['quotedMinor'] as int,
+  paymentMethod: m['paymentMethod'] as String,
+  paymentState: (m['paymentState'] as String?) ?? 'unpaid',
+  driverId: m['driverId'] as String?,
+  cancelReason: m['cancelReason'] as String?,
+  pin: (extra?['pin'] ?? m['pin']) as String?,
+  finalTotalMinor:
+      (m['finalBreakdown'] as Map<String, dynamic>?)?['totalMinor'] as int?,
+  raw: m,
+);
+
+TripEvent _event(Map<String, dynamic> m) => TripEvent(
+  seq: m['seq'] as int,
+  type: m['type'] as String,
+  tripId: (m['tripId'] ?? m['trip_id'] ?? '') as String,
+  raw: m,
+);
+
+DriverSummary _summary(Map<String, dynamic> m) {
+  final wallet = m['wallet'] as Map<String, dynamic>;
+  final rest = m['rest'] as Map<String, dynamic>? ?? const {};
+  return DriverSummary(
+    status: m['status'] as String,
+    online: m['online'] as bool? ?? false,
+    activeTripId: m['activeTripId'] as String?,
+    vehicleClasses: [
+      for (final c in (m['vehicleClasses'] as List? ?? const [])) c as String,
+    ],
+    todayNetMinor: m['todayNetMinor'] as int? ?? 0,
+    wallet: Wallet(
+      payableMinor: wallet['payableMinor'] as int? ?? 0,
+      cashHeldMinor: wallet['cashHeldMinor'] as int? ?? 0,
+      payoutDueMinor: wallet['payoutDueMinor'] as int? ?? 0,
+    ),
+    canGoOnline: m['canGoOnline'] as bool? ?? false,
+    restReason: rest['reason'] as String?,
+  );
+}
+
+DriverOffer _offer(Map<String, dynamic> m) => DriverOffer(
+  offerId: m['offerId'] as String,
+  tripId: m['tripId'] as String,
+  tripClass: m['tripClass'] as String,
+  expiresAt: DateTime.parse(m['expiresAt'] as String),
+  secondsLeft: m['secondsLeft'] as int? ?? 0,
+  pickup: _placeOf(m['pickup'] as Map<String, dynamic>),
+  pickupDistanceMeters: m['pickupDistanceMeters'] as int?,
+  pickupEtaSeconds: m['pickupEtaSeconds'] as int?,
+  destinationZone: m['destinationZone'] as String? ?? 'Nairobi',
+  paymentMethod: m['paymentMethod'] as String,
+  grossMinor: m['grossMinor'] as int,
+  driverNetMinor: m['driverNetMinor'] as int,
+  platformFeeMinor: m['platformFeeMinor'] as int,
+);

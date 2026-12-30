@@ -1,0 +1,291 @@
+/// Typed views of the core's responses. Only what the apps read is typed;
+/// anything else stays in [raw].
+
+// ---------- auth ----------
+
+class User {
+  User({required this.id, required this.phone, required this.role});
+
+  final String id;
+  final String phone;
+  final String role;
+
+  bool get isDriver => role == 'driver';
+  bool get isPassenger => role == 'passenger';
+}
+
+class Tokens {
+  Tokens({required this.accessToken, required this.refreshToken});
+
+  final String accessToken;
+  final String refreshToken;
+
+  Map<String, dynamic> toJson() => {
+    'accessToken': accessToken,
+    'refreshToken': refreshToken,
+  };
+
+  static Tokens fromJson(Map<String, dynamic> json) => Tokens(
+    accessToken: json['accessToken'] as String,
+    refreshToken: json['refreshToken'] as String,
+  );
+}
+
+class Session {
+  Session({required this.user, required this.tokens});
+
+  final User user;
+  final Tokens tokens;
+}
+
+// ---------- places, stages, quotes ----------
+
+class Place {
+  const Place({required this.lat, required this.lng, this.name, this.stageId});
+
+  final double lat;
+  final double lng;
+  final String? name;
+  final String? stageId;
+}
+
+class Stage {
+  Stage({
+    required this.id,
+    required this.name,
+    required this.lat,
+    required this.lng,
+    required this.zoneName,
+    required this.accessible,
+    required this.litAtNight,
+  });
+
+  final String id;
+  final String name;
+  final double lat;
+  final double lng;
+  final String? zoneName;
+  final bool accessible;
+  final bool litAtNight;
+}
+
+class FareLine {
+  FareLine({
+    required this.code,
+    required this.label,
+    required this.amountMinor,
+  });
+
+  final String code;
+  final String label;
+  final int amountMinor;
+}
+
+class Quote {
+  Quote({
+    required this.id,
+    required this.totalMinor,
+    required this.lines,
+    required this.issuedAt,
+    required this.expiresAt,
+    required this.fingerprint,
+    required this.currency,
+  });
+
+  final String id;
+  final int totalMinor;
+  final String currency;
+  final List<FareLine> lines;
+  final DateTime issuedAt;
+  final DateTime expiresAt;
+  final String fingerprint;
+
+  bool get expired => DateTime.now().isAfter(expiresAt);
+}
+
+// ---------- trips ----------
+
+/// Every status the server owns. An app never invents one of its own.
+enum TripState {
+  requested,
+  searching,
+  offered,
+  driverAssigned,
+  driverEnRoute,
+  driverArrived,
+  inProgress,
+  completed,
+  noDriver,
+  cancelledByPassenger,
+  cancelledByDriver,
+  unknown;
+
+  static TripState fromServer(String s) => switch (s) {
+    'REQUESTED' => requested,
+    'SEARCHING' => searching,
+    'OFFERED' => offered,
+    'DRIVER_ASSIGNED' => driverAssigned,
+    'DRIVER_EN_ROUTE' => driverEnRoute,
+    'DRIVER_ARRIVED' => driverArrived,
+    'IN_PROGRESS' => inProgress,
+    'COMPLETED' => completed,
+    'NO_DRIVER' => noDriver,
+    'CANCELLED_BY_PASSENGER' => cancelledByPassenger,
+    'CANCELLED_BY_DRIVER' => cancelledByDriver,
+    _ => unknown,
+  };
+
+  bool get isTerminal =>
+      this == completed ||
+      this == cancelledByPassenger ||
+      this == cancelledByDriver;
+
+  /// What a passenger can still do.
+  bool get cancellable => !isTerminal && this != noDriver;
+}
+
+class Trip {
+  Trip({
+    required this.id,
+    required this.status,
+    required this.tripClass,
+    required this.pickup,
+    required this.destination,
+    required this.quotedMinor,
+    required this.paymentMethod,
+    required this.paymentState,
+    required this.driverId,
+    required this.cancelReason,
+    this.pin,
+    this.finalTotalMinor,
+    this.raw = const {},
+  });
+
+  final String id;
+  final TripState status;
+  final String tripClass;
+  final Place pickup;
+  final Place destination;
+  final int quotedMinor;
+  final String paymentMethod;
+  final String paymentState;
+  final String? driverId;
+  final String? cancelReason;
+  final String? pin;
+  final int? finalTotalMinor;
+
+  /// Everything the app did not type, for screens that need a field we have not modelled yet.
+  final Map<String, dynamic> raw;
+
+  bool get live => !status.isTerminal && status != TripState.noDriver;
+}
+
+class TripEvent {
+  TripEvent({
+    required this.seq,
+    required this.type,
+    required this.tripId,
+    required this.raw,
+  });
+
+  final int seq;
+  final String type;
+  final String tripId;
+  final Map<String, dynamic> raw;
+
+  /// The state change, for events that carry one (`trip.driver_assigned` and friends).
+  String? get status => raw['status'] as String?;
+}
+
+// ---------- driver ----------
+
+class Wallet {
+  Wallet({
+    required this.payableMinor,
+    required this.cashHeldMinor,
+    required this.payoutDueMinor,
+  });
+
+  final int payableMinor;
+  final int cashHeldMinor;
+  final int payoutDueMinor;
+}
+
+class DriverSummary {
+  DriverSummary({
+    required this.status,
+    required this.online,
+    required this.activeTripId,
+    required this.vehicleClasses,
+    required this.todayNetMinor,
+    required this.wallet,
+    required this.canGoOnline,
+    required this.restReason,
+  });
+
+  final String status;
+  final bool online;
+  final String? activeTripId;
+  final List<String> vehicleClasses;
+  final int todayNetMinor;
+  final Wallet wallet;
+  final bool canGoOnline;
+  final String? restReason;
+}
+
+class LocationPoint {
+  LocationPoint({
+    required this.lat,
+    required this.lng,
+    required this.at,
+    this.speedMps,
+    this.headingDeg,
+  });
+
+  final double lat;
+  final double lng;
+  final DateTime at;
+  final double? speedMps;
+  final double? headingDeg;
+
+  Map<String, dynamic> toJson() => {
+    'lat': lat,
+    'lng': lng,
+    'at': at.toIso8601String(),
+    if (speedMps != null) 'speedMps': speedMps,
+    if (headingDeg != null) 'headingDeg': headingDeg,
+  };
+}
+
+/// The offer a driver sees: destination staged to its zone, take-home first.
+class DriverOffer {
+  DriverOffer({
+    required this.offerId,
+    required this.tripId,
+    required this.tripClass,
+    required this.expiresAt,
+    required this.secondsLeft,
+    required this.pickup,
+    required this.pickupDistanceMeters,
+    required this.pickupEtaSeconds,
+    required this.destinationZone,
+    required this.paymentMethod,
+    required this.grossMinor,
+    required this.driverNetMinor,
+    required this.platformFeeMinor,
+  });
+
+  final String offerId;
+  final String tripId;
+  final String tripClass;
+  final DateTime expiresAt;
+  final int secondsLeft;
+  final Place pickup;
+  final int? pickupDistanceMeters;
+  final int? pickupEtaSeconds;
+  final String destinationZone;
+  final String paymentMethod;
+  final int grossMinor;
+  final int driverNetMinor;
+  final int platformFeeMinor;
+}
