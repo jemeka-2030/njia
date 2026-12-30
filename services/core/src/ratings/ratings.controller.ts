@@ -1,6 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req } from '@nestjs/common';
 import { z } from 'zod';
-import { Roles } from '../common/auth.decorators.js';
 import type { RequestWithUser } from '../common/auth.guards.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { RatingsService, RateTripSchema } from './ratings.service.js';

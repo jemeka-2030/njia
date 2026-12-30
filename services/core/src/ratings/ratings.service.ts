@@ -12,7 +12,7 @@ import { AuthUser } from '../common/auth.decorators.js';
 import { badRequest, conflict, forbidden, notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
 import { DB } from '../db/db.js';
-import type { Db, Tx } from '../db/db.js';
+import type { Db } from '../db/db.js';
 import { TripsService } from '../trips/trips.service.js';
 import { TERMINAL_STATUSES } from '@njia/domain';
 import { TripStatus } from '@njia/domain';

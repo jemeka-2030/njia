@@ -1,5 +1,5 @@
-import { closeApp, createTestApp, freshSchema } from './app.js';
-import { bearer, createDriver, getQuote, signup, type Session, type TestApp } from './helpers.js';
+import { closeApp, createTestApp, freshSchema, type TestApp } from './app.js';
+import { bearer, createDriver, getQuote, signup, type Session } from './helpers.js';
 
 /** Books, matches and drives a trip to completion. Returns its id. */
 async function completeTrip(t: TestApp, pax: Session, driver: Session): Promise<string> {
@@ -171,7 +171,9 @@ describe('ratings, places and history — the passenger depth', () => {
     const seen: string[] = [];
     let before: string | null = null;
     for (;;) {
-      const page = (
+      // The annotation breaks the inferred-any loop the typechecker sees in
+      // `before = page.nextBefore` below.
+      const page: { trips: Array<{ tripId: string }>; nextBefore: string | null } = (
         await t.http()
           .get(`/v1/trips?limit=3${before ? `&before=${encodeURIComponent(before)}` : ''}`)
           .set(bearer(pax))
@@ -181,7 +183,7 @@ describe('ratings, places and history — the passenger depth', () => {
         expect(seen).not.toContain(row.tripId);
         seen.push(row.tripId);
       }
-      before = page.nextBefore;
+      before = page.nextBefore ?? null;
       if (!before) break;
     }
     expect(seen).toContain(done);
