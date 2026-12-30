@@ -11,7 +11,7 @@ interface PayoutRow {
   driver_phone: string;
   amount_minor: number;
   currency: string;
-  status: 'pending' | 'paid' | 'failed';
+  status: 'requested' | 'pending' | 'paid' | 'failed';
   provider_transaction_id: string | null;
   failure_reason: string | null;
   created_at: string;
@@ -142,6 +142,7 @@ export default function MoneyDesk() {
                 <th>Provider reference</th>
                 <th>Requested by</th>
                 <th>When</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -168,11 +169,29 @@ export default function MoneyDesk() {
                   <td className="hint" title={p.created_at}>
                     {clockOf(p.created_at)} · {timeAgo(p.created_at)}
                   </td>
+                  <td>
+                    {p.status === 'requested' ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await post(`/v1/admin/payouts/${p.id}/approve`, {});
+                          }, `Payout ${p.id.slice(7, 15)}… approved; the B2C transfer started — money moves only on the signed callback.`)
+                        }
+                      >
+                        Approve
+                      </button>
+                    ) : (
+                      <span className="hint">—</span>
+                    )}
+                  </td>
                 </tr>
               ))}
               {payouts.data.payouts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="hint" style={{ textAlign: 'center', padding: '2rem' }}>
+                  <td colSpan={8} className="hint" style={{ textAlign: 'center', padding: '2rem' }}>
                     No payouts yet.
                   </td>
                 </tr>

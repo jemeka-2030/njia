@@ -77,28 +77,28 @@ export class TripsController {
   @HttpCode(200)
   @Post('trips/:tripId/pickup')
   pickup(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string) {
-    return this.trips.startPickup(req.user!, tripId).then((trip) => ({ trip }));
+    return this.trips.startPickup(req.user!, tripId).then((trip) => ({ trip: this.trips.presentForDriver(trip) }));
   }
 
   @Roles('driver')
   @HttpCode(200)
   @Post('trips/:tripId/arrive')
   arrive(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string) {
-    return this.trips.arrive(req.user!, tripId).then((trip) => ({ trip }));
+    return this.trips.arrive(req.user!, tripId).then((trip) => ({ trip: this.trips.presentForDriver(trip) }));
   }
 
   @Roles('driver')
   @HttpCode(200)
   @Post('trips/:tripId/start')
   start(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string, @Body(new ZodPipe(Pin)) body: { pin: string }) {
-    return this.trips.startTrip(req.user!, tripId, body.pin).then((trip) => ({ trip }));
+    return this.trips.startTrip(req.user!, tripId, body.pin).then((trip) => ({ trip: this.trips.presentForDriver(trip) }));
   }
 
   @Roles('driver')
   @HttpCode(200)
   @Post('trips/:tripId/complete')
   complete(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string, @Body(new ZodPipe(CompleteTripSchema)) body: unknown) {
-    return this.trips.completeTrip(req.user!, tripId, body as never);
+    return this.trips.completeTrip(req.user!, tripId, body as never).then((r) => ({ ...r, trip: this.trips.presentForDriver(r.trip) }));
   }
 
   /** Drivers cancel through their own path so the two roles never collide. */
@@ -106,7 +106,7 @@ export class TripsController {
   @HttpCode(200)
   @Post('trips/:tripId/driver-cancel')
   driverCancel(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(Id)) tripId: string, @Body(new ZodPipe(Reason)) body: { reason?: string }) {
-    return this.trips.driverCancel(req.user!, tripId, body.reason ?? 'DRIVER_CANCELLED').then((trip) => ({ trip }));
+    return this.trips.driverCancel(req.user!, tripId, body.reason ?? 'DRIVER_CANCELLED').then((trip) => ({ trip: this.trips.presentForDriver(trip) }));
   }
 }
 

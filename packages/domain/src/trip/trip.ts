@@ -1,4 +1,5 @@
 import { FareBreakdown } from '../pricing/calculator.js';
+import { FareChange } from '../pricing/adjustments.js';
 import { TripClass } from '../pricing/fare-rules.js';
 import { Place, Quote } from '../pricing/quote.js';
 import { Settlement } from '../pricing/driver-settlement.js';
@@ -61,6 +62,11 @@ export interface Trip {
   reassignments: number;
   finalBreakdown: FareBreakdown | null;
   settlement: Settlement | null;
+  /** The fare-lock delta report, present once the trip completes. */
+  fareChange?: FareChange | null;
+  /** True when the driver sees the destination as a zone only — the address
+   *  arrives with the pickup PIN, not before (the staged-destination promise). */
+  destinationMasked?: boolean;
   createdAt: string;
   updatedAt: string;
   startedAt: string | null;

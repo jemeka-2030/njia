@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ApiError, getUser, post, type SessionUser } from '../../lib/api';
+import { ApiError, get, getUser, post, type SessionUser } from '../../lib/api';
 import { usePoll } from '../../lib/use-poll';
 import { clockOf, timeAgo } from '../../lib/money';
 
@@ -25,6 +25,11 @@ interface Incident {
   notes: string | null;
   slaSeconds: number;
   slaBreached: boolean;
+  escalatedAt: string | null;
+  escalationLevel: number | null;
+  escalationTo: string | null;
+  ntsaReportable: boolean;
+  ntsaExportedAt: string | null;
 }
 
 const RESOLUTION_CODES = ['RESOLVED_SAFELY', 'FALSE_ALARM', 'ESCALATED_EMERGENCY', 'PASSENGER_UNREACHABLE', 'DRIVER_UNREACHABLE'] as const;
@@ -76,6 +81,22 @@ export default function IncidentRoom() {
     }
   };
 
+  const [ntsaReport, setNtsaReport] = useState<{ reportId: string; reportingDeadline24h: string; exportedWithinDeadline: boolean } | null>(null);
+
+  const exportNtsa = async (incidentId: string) => {
+    setBusy(incidentId);
+    setActionError(null);
+    try {
+      const report = await get<{ reportId: string; reportingDeadline24h: string; exportedWithinDeadline: boolean }>(`/v1/incidents/${incidentId}/ntsa-report`);
+      setNtsaReport(report);
+      reload();
+    } catch (e) {
+      setActionError(e instanceof ApiError ? `${e.code}: ${e.message}` : 'The core is not answering.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const live = useMemo(() => (data?.incidents ?? []).filter((i) => i.status !== 'resolved'), [data]);
 
   return (
@@ -88,11 +109,18 @@ export default function IncidentRoom() {
       </div>
       {error ? <p className="error">{error}</p> : null}
       {actionError ? <p className="error">{actionError}</p> : null}
+      {ntsaReport ? (
+        <p className="ok-note">
+          NTSA report {ntsaReport.reportId} generated — 24-hour deadline {clockOf(ntsaReport.reportingDeadline24h)}
+          {ntsaReport.exportedWithinDeadline ? ', within the deadline.' : ', PAST the deadline: escalate now.'} The full document is in the audit trail.
+        </p>
+      ) : null}
       <div className="cards">
         {live.map((incident) => (
           <article key={incident.incidentId} className="card">
             <div className="head">
               <span className={`chip${incident.status === 'open' ? ' alarm' : ' warn'}`}>{incident.status}</span>
+              <span className="chip">{incident.trigger === 'driver_unsafe' ? 'driver: feel unsafe' : incident.trigger.replace(/_/g, ' ')}</span>
               <SlaClock incident={incident} now={now} />
               <span className="hint" style={{ marginLeft: 'auto' }}>
                 {clockOf(incident.openedAt)}
@@ -131,6 +159,15 @@ export default function IncidentRoom() {
                 </>
               ) : null}
             </dl>
+            {incident.status === 'open' && incident.escalatedAt ? (
+              <p className="error" style={{ marginTop: '.6rem' }}>
+                Escalated {timeAgo(incident.escalatedAt)} — now calling: {incident.escalationTo}.
+              </p>
+            ) : incident.status === 'open' && incident.slaBreached ? (
+              <p className="error" style={{ marginTop: '.6rem' }}>
+                SLA breached — the ladder escalates the moment the queue refreshes.
+              </p>
+            ) : null}
             {incident.status === 'open' ? (
               <div className="row" style={{ marginTop: '.6rem' }}>
                 <button className="primary" disabled={busy !== null} onClick={() => void run(() => post(`/v1/incidents/${incident.incidentId}/acknowledge`, {}), incident.incidentId)}>
@@ -201,6 +238,7 @@ export default function IncidentRoom() {
                   <th>Resolved</th>
                   <th>Code</th>
                   <th>Notes</th>
+                  <th>NTSA report</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,6 +257,19 @@ export default function IncidentRoom() {
                       <td>{i.resolutionCode?.replace(/_/g, ' ').toLowerCase()}</td>
                       <td className="hint" style={{ maxWidth: '22rem', overflowWrap: 'anywhere', whiteSpace: 'normal' }}>
                         {i.notes ?? '—'}
+                      </td>
+                      <td>
+                        {i.ntsaReportable ? (
+                          i.ntsaExportedAt ? (
+                            <span className="chip ok">exported {timeAgo(i.ntsaExportedAt)}</span>
+                          ) : (
+                            <button type="button" className="primary" disabled={busy !== null} onClick={() => void exportNtsa(i.incidentId)}>
+                              Export
+                            </button>
+                          )
+                        ) : (
+                          <span className="hint">not reportable</span>
+                        )}
                       </td>
                     </tr>
                   ))}

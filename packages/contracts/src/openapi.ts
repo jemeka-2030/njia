@@ -700,6 +700,37 @@ export const openApiDocument = {
         },
       },
     },
+    '/v1/trips/{tripId}/driver-safety': {
+      post: {
+        summary: 'The driver’s discreet “I feel unsafe” alert',
+        description: 'Freezes the same trip snapshot into the incident queue with no visible change on the driver’s screen. Repeated triggers join the open alert.',
+        'x-njia-access': 'driver',
+        security: [{ bearerAuth: [] }],
+        parameters: [pathParam('tripId', 'The driver’s live trip.')],
+        responses: {
+          201: okJson('The incident.', ref('Incident')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+        },
+      },
+    },
+    '/v1/incidents/{incidentId}/ntsa-report': {
+      get: {
+        summary: 'The NTSA 24-hour accident report for an incident',
+        description: 'The frozen snapshot, the full event timeline and the response clock in one exportable document. Exporting is audited; the 24-hour deadline is stated, not implied.',
+        'x-njia-access': 'support · safety · admin',
+        security: [{ bearerAuth: [] }],
+        parameters: [pathParam('incidentId', 'The incident.')],
+        responses: {
+          200: okJson('The report.', ref('NtsaReport')),
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+        },
+      },
+    },
     '/v1/incidents': {
       get: {
         summary: 'The Incident room queue',
@@ -1500,9 +1531,26 @@ export const openApiDocument = {
           },
         },
       },
+      NtsaReport: {
+        type: 'object',
+        required: ['reportId', 'generatedAt', 'platform', 'reportingObligation', 'incident', 'snapshot', 'timeline', 'accidentAt', 'reportingDeadline24h', 'exportedWithinDeadline'],
+        properties: {
+          reportId: { type: 'string' },
+          generatedAt: { type: 'string', format: 'date-time' },
+          platform: { type: 'string' },
+          reportingObligation: { type: 'string', description: 'The legal basis, quoted.' },
+          incident: { type: 'object', additionalProperties: true },
+          snapshot: { type: 'object', additionalProperties: true, description: 'The trip frozen at the moment of the alert.' },
+          timeline: { type: 'array', items: { type: 'object', additionalProperties: true } },
+          accidentAt: { type: 'string', format: 'date-time' },
+          reportingDeadline24h: { type: 'string', format: 'date-time' },
+          exportedWithinDeadline: { type: 'boolean' },
+          notes: { type: ['string', 'null'] },
+        },
+      },
       Incident: {
         type: 'object',
-        required: ['incidentId', 'tripId', 'passengerId', 'driverId', 'status', 'trigger', 'snapshot', 'openedAt', 'firstResponseAt', 'acknowledgedBy', 'resolvedAt', 'resolutionCode', 'notes', 'resolvedBy', 'secondsOpen', 'slaSeconds', 'slaBreached'],
+        required: ['incidentId', 'tripId', 'passengerId', 'driverId', 'status', 'trigger', 'snapshot', 'openedAt', 'firstResponseAt', 'acknowledgedBy', 'resolvedAt', 'resolutionCode', 'notes', 'resolvedBy', 'secondsOpen', 'slaSeconds', 'slaBreached', 'escalatedAt', 'escalationLevel', 'escalationTo', 'ntsaReportable', 'ntsaExportedAt'],
         properties: {
           incidentId: { type: 'string' },
           tripId: { type: 'string' },
@@ -1521,6 +1569,11 @@ export const openApiDocument = {
           secondsOpen: { type: 'integer' },
           slaSeconds: { type: 'integer' },
           slaBreached: { type: 'boolean' },
+          escalatedAt: { type: ['string', 'null'], format: 'date-time', description: 'The first moment an open alert crossed the SLA unacknowledged.' },
+          escalationLevel: { type: ['integer', 'null'], enum: [1, 2, 3, null], description: '1 response agent · 2 incident lead · 3 ops manager + emergency services.' },
+          escalationTo: { type: ['string', 'null'] },
+          ntsaReportable: { type: 'boolean', description: 'True when the resolution involved emergency services — the 24-hour NTSA report is then an obligation.' },
+          ntsaExportedAt: { type: ['string', 'null'], format: 'date-time' },
         },
       },
       IncidentQueue: {

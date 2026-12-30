@@ -63,6 +63,17 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
     channel.events.listen((_) => _refresh(quiet: true));
   }
 
+  /// Discreet by design: on failure nothing appears either — a visible
+  /// error would defeat the point. The next poll keeps the trip going.
+  Future<void> _silentSafetyAlert() async {
+    try {
+      await widget.session.api.driverSafety(widget.tripId);
+    } catch (_) {
+      // Silence is the feature; the response centre sees nothing only if
+      // the network is truly gone, and the driver can call.
+    }
+  }
+
   Future<void> _refresh({bool quiet = false}) async {
     if (!quiet && mounted) {
       setState(() => _working = true);
@@ -130,7 +141,13 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
     final t = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Trip'),
+        // A long-press here is the driver's "I feel unsafe": it alerts the
+        // response centre with no visible change on this screen. Staff
+        // explain it in training; the runbook documents it.
+        title: GestureDetector(
+          onLongPress: () => _silentSafetyAlert(),
+          child: const Text('Trip'),
+        ),
         leading: trip != null && trip.live
             ? null
             : BackButton(onPressed: widget.onFinished),
@@ -155,7 +172,9 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
                         ),
                         const SizedBox(height: Wayline.spaceSm),
                         Text(
-                          trip.destination.name ?? 'Destination',
+                          trip.destinationMasked
+                              ? 'Destination revealed with the PIN'
+                              : (trip.destination.name ?? 'Destination'),
                           style: t.bodyLarge?.copyWith(color: p.textSecondary),
                         ),
                         const SizedBox(height: Wayline.spaceLg),
@@ -194,7 +213,13 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _row(t, 'Pick up', trip.pickup.name ?? 'pinned point'),
-                _row(t, 'Drop at', trip.destination.name ?? 'destination area'),
+                _row(
+                  t,
+                  'Drop at',
+                  trip.destinationMasked
+                      ? 'Revealed when you start the trip'
+                      : (trip.destination.name ?? 'destination area'),
+                ),
                 if (trip.status == TripState.inProgress ||
                     trip.status == TripState.completed)
                   _row(

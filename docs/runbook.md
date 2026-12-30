@@ -99,6 +99,8 @@ Never commit `.env`. Production needs a real SMS provider adapter before launch;
 | Saved places | `GET /places`, `POST /places`, `DELETE /places/:placeId` (passenger; ten max, a stage pin must exist) |
 | Trips (driver) | `POST /trips/:id/pickup`, `/arrive`, `/start`, `/complete`, `/driver-cancel` |
 | Incidents | `GET /incidents`, `POST /incidents/:id/acknowledge`, `POST /incidents/:id/resolve` (support · safety · admin) |
+| Safety triggers | `POST /trips/:id/sos` (the passenger's hold-3-seconds cap), `POST /trips/:id/driver-safety` (the driver's discreet long-press — the same queue, no visible change on the driver's screen) |
+| The ladder & NTSA | The queue escalates an unanswered open alert itself (audited): response agent → incident lead → ops manager + emergency services. `GET /incidents/:id/ntsa-report` exports the frozen snapshot, the event timeline and the stated 24-hour deadline; an emergency resolution marks the incident NTSA-reportable |
 | Money desk | `POST /admin/refunds` (admin · finance, with a reason), `POST /admin/payouts`, `GET /admin/payouts`, `POST /admin/payouts/:id/approve` (the staff step that starts the B2C transfer for a driver's request), `GET /admin/ledger` (admin · finance) |
 | Driver money | `POST /driver/payouts` — the driver queues a request for what they are owed (one open at a time); approval and a verified callback move the money |
 | Fare Studio | `GET /admin/fare-rules` (the version timeline), `POST /admin/fare-rules` (schedule a version; quotes follow within the 30 s cache TTL), `POST /admin/fare-rules/rollback` (previous prices as a new version) — admin only, audited |

@@ -115,7 +115,10 @@ class NjiaApi {
       'quoteId': quoteId,
       'paymentMethod': paymentMethod,
     });
-    return _trip(body as Map<String, dynamic>);
+    // The core wraps the trip (with the PIN beside it); older scripts send
+    // the bare trip. Both parse.
+    final m = body as Map<String, dynamic>;
+    return _trip((m['trip'] ?? m) as Map<String, dynamic>, extra: m);
   }
 
   /// The caller's live trip, if any — the resume point after a restart.
@@ -128,7 +131,8 @@ class NjiaApi {
 
   Future<Trip> trip(String tripId) async {
     final body = await _getJson('/v1/trips/$tripId');
-    return _trip(body as Map<String, dynamic>);
+    final m = body as Map<String, dynamic>;
+    return _trip((m['trip'] ?? m) as Map<String, dynamic>, extra: m);
   }
 
   Future<List<TripEvent>> tripEvents(String tripId, {int after = 0}) async {
@@ -328,9 +332,16 @@ class NjiaApi {
   // ---------- safety ----------
 
   /// Raise an SOS on the caller's live trip.
-  Future<Map<String, dynamic>> sos(String tripId) =>
-      _postJson('/v1/trips/$tripId/sos', const {})
-          as Future<Map<String, dynamic>>;
+  Future<Map<String, dynamic>> sos(String tripId) async =>
+      (await _postJson('/v1/trips/$tripId/sos', const {}))
+          as Map<String, dynamic>;
+
+  /// The driver's discreet "I feel unsafe": freezes the same snapshot into
+  /// the response centre's queue, with no visible change on the driver's
+  /// own screen.
+  Future<Map<String, dynamic>> driverSafety(String tripId) async =>
+      (await _postJson('/v1/trips/$tripId/driver-safety', const {}))
+          as Map<String, dynamic>;
 
   // ---------- plumbing ----------
 
@@ -489,8 +500,32 @@ Trip _trip(Map<String, dynamic> m, {Map<String, dynamic>? extra}) => Trip(
   pin: (extra?['pin'] ?? m['pin']) as String?,
   finalTotalMinor:
       (m['finalBreakdown'] as Map<String, dynamic>?)?['totalMinor'] as int?,
+  destinationMasked: (m['destinationMasked'] as bool?) ?? false,
+  fareChange: _fareChange(m['fareChange'] as Map<String, dynamic>?),
   raw: m,
 );
+
+FareChange? _fareChange(Map<String, dynamic>? m) => m == null
+    ? null
+    : FareChange(
+        quotedMinor: m['quotedMinor'] as int,
+        actualMinor: m['actualMinor'] as int,
+        deltaMinor: m['deltaMinor'] as int,
+        requiresExplanation: m['requiresExplanation'] as bool? ?? false,
+        lines: [
+          for (final e in (m['lines'] as List? ?? const []))
+            () {
+              final l = e as Map<String, dynamic>;
+              return FareChangeLine(
+                code: l['code'] as String,
+                label: l['label'] as String? ?? '',
+                quotedMinor: l['quotedMinor'] as int,
+                actualMinor: l['actualMinor'] as int,
+                deltaMinor: l['deltaMinor'] as int,
+              );
+            }(),
+        ],
+      );
 
 TripEvent _event(Map<String, dynamic> m) => TripEvent(
   seq: m['seq'] as int,

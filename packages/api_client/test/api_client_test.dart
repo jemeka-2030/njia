@@ -479,4 +479,60 @@ void main() {
       await core.stop();
     },
   );
+
+  test(
+    'trip() and book() unwrap the core\u2019s {trip, pin} envelope',
+    () async {
+      // The core wraps; older scripts sent the bare trip. Both must parse —
+      // this is the shape the real API serves.
+      final wrapped = {
+        'trip': {
+          'id': 'trip_wrap01',
+          'status': 'COMPLETED',
+          'tripClass': 'tatu',
+          'pickup': {'lat': -1.2921, 'lng': 36.8219, 'name': 'CBD'},
+          'destination': {'lat': -1.2921, 'lng': 36.8619, 'name': 'Kilimani'},
+          'quotedMinor': 150000,
+          'paymentMethod': 'cash',
+          'paymentState': 'paid',
+          'driverId': 'user_driver',
+          'cancelReason': null,
+          'finalBreakdown': {'totalMinor': 187500},
+          'destinationMasked': false,
+          'fareChange': {
+            'quotedMinor': 150000,
+            'actualMinor': 187500,
+            'deltaMinor': 37500,
+            'requiresExplanation': true,
+            'lines': [
+              {
+                'code': 'DISTANCE',
+                'label': 'Distance · 12 km',
+                'quotedMinor': 120000,
+                'actualMinor': 157500,
+                'deltaMinor': 37500,
+              },
+            ],
+          },
+        },
+        'pin': '1234',
+      };
+      final core = FakeCore({
+        'GET /v1/trips/trip_wrap01': [wrapped],
+        'POST /v1/trips': [wrapped],
+      });
+      final base = await core.start();
+      final api = NjiaApi(baseUrl: base);
+      final trip = await api.trip('trip_wrap01');
+      expect(trip.id, 'trip_wrap01');
+      expect(trip.pin, '1234');
+      expect(trip.destinationMasked, isFalse);
+      expect(trip.fareChange!.deltaMinor, 37500);
+      expect(trip.fareChange!.lines.single.label, 'Distance · 12 km');
+      final booked = await api.book(quoteId: 'quote_q', paymentMethod: 'cash');
+      expect(booked.id, 'trip_wrap01');
+      expect(booked.pin, '1234');
+      await core.stop();
+    },
+  );
 }

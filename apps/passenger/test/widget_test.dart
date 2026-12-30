@@ -550,4 +550,121 @@ void main() {
       hasLength(2),
     );
   });
+
+  testWidgets('the SOS cap arms only after a three-second hold', (
+    tester,
+  ) async {
+    final core = ScriptedCore({
+      ..._signInScripts(),
+      'POST /v1/quotes': [_quoteBody()],
+      'POST /v1/trips': [
+        {..._tripOf('SEARCHING'), 'pin': '1234'},
+      ],
+      'GET /v1/trips/trip_booked01': [_tripOf('SEARCHING')],
+      'POST /v1/trips/trip_booked01/sos': [
+        {
+          'incidentId': 'inc_1',
+          'tripId': 'trip_booked01',
+          'trigger': 'passenger_sos',
+          'status': 'open',
+        },
+      ],
+    });
+    await _pumpApp(tester, core);
+
+    await tester.tap(find.text('CBD'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Book'));
+    await tester.pumpAndSettle();
+    core.scripts['GET /v1/trips/trip_booked01'] = List<Object>.filled(3, {
+      ..._tripOf('DRIVER_ASSIGNED'),
+      'driverId': 'user_driver',
+    }, growable: true);
+    await _pumpUntil(tester, find.text('Driver found'));
+
+    // The cap is there on a live trip, and honest about what it does.
+    expect(find.textContaining('Hold 3 seconds'), findsOneWidget);
+
+    // A short press does nothing — a bump in the car sends nobody anywhere.
+    final center = tester.getCenter(find.textContaining('Hold 3 seconds'));
+    var gesture = await tester.startGesture(center);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(core.requests, isNot(contains('POST /v1/trips/trip_booked01/sos')));
+
+    // Held to the end: the response centre is told, once.
+    gesture = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(seconds: 3));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(core.requests, contains('POST /v1/trips/trip_booked01/sos'));
+    expect(
+      find.textContaining('The response centre has your trip details.'),
+      findsOneWidget,
+    );
+
+    // A second full hold joins the open alert; the UI stays calm.
+    gesture = await tester.startGesture(center);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(seconds: 3));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      core.requests.where((r) => r == 'POST /v1/trips/trip_booked01/sos'),
+      hasLength(2),
+    );
+  });
+
+  testWidgets('the receipt explains a changed fare line by line', (
+    tester,
+  ) async {
+    final core = ScriptedCore({
+      ..._signInScripts(),
+      'POST /v1/quotes': [_quoteBody()],
+      'POST /v1/trips': [
+        {..._tripOf('SEARCHING'), 'pin': '1234'},
+      ],
+      'GET /v1/trips/trip_booked01': List<Object>.filled(4, {
+        ..._tripOf('COMPLETED'),
+        'driverId': 'user_driver',
+        'finalBreakdown': {'totalMinor': 187500},
+        'fareChange': {
+          'quotedMinor': 150000,
+          'actualMinor': 187500,
+          'deltaMinor': 37500,
+          'requiresExplanation': true,
+          'lines': [
+            {
+              'code': 'BASE',
+              'label': 'Base fare',
+              'quotedMinor': 30000,
+              'actualMinor': 30000,
+              'deltaMinor': 0,
+            },
+            {
+              'code': 'DISTANCE',
+              'label': 'Distance · 12 km',
+              'quotedMinor': 120000,
+              'actualMinor': 157500,
+              'deltaMinor': 37500,
+            },
+          ],
+        },
+      }, growable: true),
+    });
+    await _pumpApp(tester, core);
+
+    await tester.tap(find.text('CBD'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Book'));
+    await tester.pumpAndSettle();
+    await _pumpUntil(tester, find.text('Arrived. Asante!'));
+
+    // The fare-lock promise, kept after the ride.
+    expect(find.text('Why your fare changed'), findsOneWidget);
+    expect(find.textContaining('You were quoted'), findsOneWidget);
+    expect(find.text('Distance · 12 km'), findsOneWidget);
+    expect(find.text('+KSh 375'), findsOneWidget);
+  });
 }

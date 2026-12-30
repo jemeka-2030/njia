@@ -51,6 +51,9 @@ class _TripScreenState extends State<TripScreen> {
   bool _rated = false;
   bool _paying = false;
   String? _payError;
+  bool _sosArming = false;
+  bool _sosSent = false;
+  String? _sosNote;
 
   @override
   void initState() {
@@ -152,6 +155,30 @@ class _TripScreenState extends State<TripScreen> {
         }
       },
     );
+  }
+
+  /// The discreet SOS: armed by holding, never by a tap. The response centre
+  /// receives the frozen trip; repeated holds join the open alert.
+  Future<void> _armSos() async {
+    // Always send: the core joins repeated alerts into one incident, so the
+    // client never second-guesses a person who is holding on for help.
+    try {
+      await widget.session.api.sos(widget.tripId);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _sosSent = true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _sosNote = e.message);
+      }
+    } on NetworkException {
+      if (mounted) {
+        setState(
+          () => _sosNote = 'Could not reach Njia. Try again or call for help.',
+        );
+      }
+    }
   }
 
   /// Starts the M-Pesa payment. The trip goes to `pending` — the honest
@@ -309,6 +336,11 @@ class _TripScreenState extends State<TripScreen> {
                   ),
                 ),
               ),
+              if (trip.fareChange != null &&
+                  trip.fareChange!.requiresExplanation) ...[
+                const SizedBox(height: Wayline.spaceLg),
+                _fareChangeCard(context, trip.fareChange!),
+              ],
               if (view.showPin) ...[
                 const SizedBox(height: Wayline.spaceLg),
                 Card(
@@ -358,6 +390,25 @@ class _TripScreenState extends State<TripScreen> {
             ],
           ),
         ),
+        if (trip.live) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Wayline.spaceLg,
+              0,
+              Wayline.spaceLg,
+              Wayline.spaceSm,
+            ),
+            child: _SosHold(
+              mood: widget.mood,
+              arming: _sosArming,
+              armed: _sosSent,
+              note: _sosNote,
+              onHoldStart: () => setState(() => _sosArming = true),
+              onHoldEnd: () => setState(() => _sosArming = false),
+              onArmed: _armSos,
+            ),
+          ),
+        ],
         _actions(context, trip),
       ],
     );
@@ -455,6 +506,52 @@ class _TripScreenState extends State<TripScreen> {
     );
   }
 
+  /// The fare-lock promise, kept after the ride: any change, line by line.
+  Widget _fareChangeCard(BuildContext context, FareChange change) {
+    final p = paletteFor(widget.mood);
+    final t = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(Wayline.spaceLg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Why your fare changed', style: t.titleMedium),
+            const SizedBox(height: Wayline.spaceXs),
+            Text(
+              'You were quoted ${formatKes(change.quotedMinor)}; the ride came to '
+              '${formatKes(change.actualMinor)}.',
+              style: t.bodySmall?.copyWith(color: p.textSecondary),
+            ),
+            const SizedBox(height: Wayline.spaceMd),
+            for (final line in change.lines.where((l) => l.deltaMinor != 0))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        line.label.isEmpty ? line.code : line.label,
+                        style: t.bodyMedium,
+                      ),
+                    ),
+                    Text(
+                      line.deltaMinor > 0
+                          ? '+${formatKes(line.deltaMinor)}'
+                          : formatKes(line.deltaMinor),
+                      style: t.bodyMedium?.copyWith(
+                        color: line.deltaMinor > 0 ? p.emergency : p.ribbon,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// M-Pesa trips that have not been paid or are stuck get a pay button.
   bool _needsMpesa(Trip trip) =>
       trip.paymentMethod == 'mpesa' &&
@@ -536,5 +633,97 @@ class _TripScreenState extends State<TripScreen> {
         showPin: false,
       ),
     };
+  }
+}
+
+/// The SOS cap: hold for three seconds to arm — a tap never sends it, so a
+/// bump in the car never summons the response centre by accident.
+class _SosHold extends StatefulWidget {
+  const _SosHold({
+    required this.mood,
+    required this.arming,
+    required this.armed,
+    required this.note,
+    required this.onHoldStart,
+    required this.onHoldEnd,
+    required this.onArmed,
+  });
+
+  final NjiaMood mood;
+  final bool arming;
+  final bool armed;
+  final String? note;
+  final void Function() onHoldStart;
+  final void Function() onHoldEnd;
+  final Future<void> Function() onArmed;
+
+  @override
+  State<_SosHold> createState() => _SosHoldState();
+}
+
+class _SosHoldState extends State<_SosHold> {
+  static const _armFor = Duration(seconds: 3);
+  Timer? _timer;
+
+  void _start() {
+    widget.onHoldStart();
+    _timer?.cancel();
+    _timer = Timer(_armFor, () => widget.onArmed());
+  }
+
+  void _cancel() {
+    widget.onHoldEnd();
+    _timer?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteFor(widget.mood);
+    final t = Theme.of(context).textTheme;
+    final note =
+        widget.note ??
+        (widget.armed
+            ? 'The response centre has your trip details.'
+            : 'Hold 3 seconds to alert the response centre');
+    return GestureDetector(
+      onLongPressStart: (_) => _start(),
+      onLongPressEnd: (_) => _cancel(),
+      onLongPressCancel: _cancel,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Wayline.spaceMd,
+          vertical: Wayline.spaceSm,
+        ),
+        decoration: BoxDecoration(
+          border: Border.all(color: p.emergency),
+          borderRadius: BorderRadius.circular(Wayline.radiusPill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              widget.armed
+                  ? Icons.shield_outlined
+                  : Icons.warning_amber_rounded,
+              size: 18,
+              color: p.emergency,
+            ),
+            const SizedBox(width: Wayline.spaceSm),
+            Expanded(
+              child: Text(
+                note,
+                style: t.bodySmall?.copyWith(color: p.emergency),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

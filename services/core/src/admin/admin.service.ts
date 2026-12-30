@@ -64,7 +64,7 @@ export class AdminService {
            from payouts p
            join users u on u.id = p.driver_id
            join users i on i.id = p.initiated_by
-          order by p.status = 'pending' desc, p.created_at desc
+          order by p.status = 'requested' desc, p.status = 'pending' desc, p.created_at desc
           limit 100`,
       )
     ).rows;

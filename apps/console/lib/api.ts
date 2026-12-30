@@ -132,3 +132,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export async function post<T>(path: string, body: unknown): Promise<T> {
   return api<T>(path, { method: 'POST', body: JSON.stringify(body) });
 }
+
+export async function get<T>(path: string): Promise<T> {
+  return api<T>(path, { method: 'GET' });
+}

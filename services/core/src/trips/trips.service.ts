@@ -66,6 +66,7 @@ export interface TripRow {
   reassignments: number;
   final_breakdown: FareBreakdown | null;
   settlement: Settlement | null;
+  fare_change: Trip['fareChange'];
   created_at: Date;
   updated_at: Date;
   started_at: Date | null;
@@ -93,6 +94,7 @@ export const toTrip = (r: TripRow): Trip => ({
   reassignments: r.reassignments,
   finalBreakdown: r.final_breakdown,
   settlement: r.settlement,
+  fareChange: r.fare_change ?? null,
   createdAt: new Date(r.created_at).toISOString(),
   updatedAt: new Date(r.updated_at).toISOString(),
   startedAt: r.started_at ? new Date(r.started_at).toISOString() : null,
@@ -191,7 +193,24 @@ export class TripsService {
     if (!isStaff(user) && user.userId !== trip.passengerId && user.userId !== trip.driverId && user.userId !== trip.offeredDriverId) {
       throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
     }
-    return trip;
+    return user.role === 'driver' ? this.presentForDriver(trip) : trip;
+  }
+
+  /**
+   * The staged-destination promise, enforced by the server rather than
+   * trusted to a UI: until the meter starts, the driver's view of the
+   * destination is a zone, never an address or a coordinate. The full
+   * reveal arrives with the pickup PIN (IN_PROGRESS), not before.
+   */
+  presentForDriver(t: Trip): Trip {
+    const started = t.status === TripStatus.IN_PROGRESS || t.status === TripStatus.COMPLETED;
+    if (started) return { ...t, destinationMasked: false };
+    return {
+      ...t,
+      destination: { lat: 0, lng: 0 },
+      stops: [],
+      destinationMasked: true,
+    };
   }
 
   /**
@@ -208,7 +227,7 @@ export class TripsService {
       ])
     ).rows[0];
     if (!row) return { trip: null };
-    const trip = toTrip(row);
+    const trip = user.role === 'driver' ? this.presentForDriver(toTrip(row)) : toTrip(row);
     // The passenger sees their PIN again so a restart never loses it.
     return user.userId === trip.passengerId && trip.status !== TripStatus.CANCELLED_BY_PASSENGER
       ? { trip, pin: this.pinFor(trip.id) }
@@ -435,6 +454,8 @@ export class TripsService {
         termsVersion: 1,
       });
       const { trip: completed } = await this.apply(q, tripId, () => ({ command: { type: 'COMPLETE', finalBreakdown, settlement }, actor: actorOf(user) }));
+      // Keep the delta report with the receipt: "why your fare changed", line by line.
+      await q('update trips set fare_change = $2::jsonb where id = $1', [tripId, JSON.stringify(fareChange)]);
       // Cash is collected in the driver's hand: the trip is paid, and the ledger knows who holds the money.
       if (trip.paymentMethod === 'cash') {
         const cashCompleted = { ...completed, paymentState: 'paid' as const };

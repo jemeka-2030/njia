@@ -22,11 +22,29 @@ export class IncidentsController {
     return this.incidents.raise(req.user!, tripId);
   }
 
+  /**
+   * The driver's discreet "I feel unsafe": the same frozen snapshot and the
+   * same queue, with no visible change on the driver's own screen.
+   */
+  @Roles('driver')
+  @HttpCode(201)
+  @Post('trips/:tripId/driver-safety')
+  driverSafety(@Req() req: RequestWithUser, @Param('tripId', new ZodPipe(TripId)) tripId: string) {
+    return this.incidents.raiseDriverSafety(req.user!, tripId);
+  }
+
   /** The Incident room queue. */
   @Roles('support', 'safety', 'admin')
   @Get('incidents')
   list(@Query('status', new ZodPipe(z.optional(StatusQuery))) status?: 'open' | 'acknowledged' | 'resolved') {
     return this.incidents.list(status);
+  }
+
+  /** The NTSA 24-hour accident report, exportable and audited. */
+  @Roles('support', 'safety', 'admin')
+  @Get('incidents/:incidentId/ntsa-report')
+  ntsaReport(@Req() req: RequestWithUser, @Param('incidentId', new ZodPipe(IncidentId)) incidentId: string) {
+    return this.incidents.ntsaReport(req.user!, incidentId);
   }
 
   /** An operator picks the alert up. */

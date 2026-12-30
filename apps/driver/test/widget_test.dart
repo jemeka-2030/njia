@@ -521,4 +521,121 @@ void main() {
     expect(find.textContaining('Requested KSh 2,340'), findsOneWidget);
     expect(find.textContaining('The money desk approves it'), findsOneWidget);
   });
+
+  testWidgets(
+    'a long-press on the trip title quietly alerts the response centre',
+    (tester) async {
+      final core = ScriptedCore(
+        {
+          'POST /v1/auth/otp/request': [
+            {'expiresInSeconds': 300, 'retryAfterSeconds': 30},
+          ],
+          'POST /v1/auth/otp/verify': [
+            {
+              'user': {
+                'id': 'user_driver',
+                'phone': '+254722000002',
+                'role': 'driver',
+              },
+              'accessToken': 'at',
+              'refreshToken': 'rt',
+            },
+          ],
+          'POST /v1/driver/availability': [
+            {..._me, 'online': true, 'rest': {}},
+          ],
+          'GET /v1/driver/offer': [
+            {
+              'offer': {
+                'offerId': 'trip_offer01.r01o0',
+                'tripId': 'trip_offer01',
+                'tripClass': 'tatu',
+                'expiresAt': '2099-01-01T00:00:00.000Z',
+                'secondsLeft': 12,
+                'pickup': {
+                  'lat': -1.2921,
+                  'lng': 36.8219,
+                  'name': 'CBD',
+                  'stageId': null,
+                },
+                'pickupDistanceMeters': 800,
+                'pickupEtaSeconds': 240,
+                'destinationZone': 'Kilimani',
+                'paymentMethod': 'cash',
+                'grossMinor': 150000,
+                'driverNetMinor': 135000,
+                'platformFeeMinor': 15000,
+                'reasons': [],
+              },
+            },
+          ],
+          'POST /v1/offers/trip_offer01.r01o0/accept': [
+            {
+              'trip': {
+                ..._tripOf('DRIVER_ASSIGNED', driverId: 'user_driver'),
+                'destinationMasked': true,
+              },
+            },
+          ],
+          'POST /v1/trips/trip_offer01/driver-safety': [
+            {
+              'incidentId': 'inc_d',
+              'tripId': 'trip_offer01',
+              'trigger': 'driver_unsafe',
+              'status': 'open',
+            },
+          ],
+        },
+        fallback: {
+          // Offline until the driver taps the switch — the scripted
+          // availability response then brings them online.
+          'GET /v1/driver/me': {..._me, 'online': false, 'rest': {}},
+          'GET /v1/driver/offer': {'offer': null},
+          'GET /v1/trips/trip_offer01': {
+            ..._tripOf('DRIVER_ASSIGNED', driverId: 'user_driver'),
+            'destinationMasked': true,
+          },
+        },
+      );
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        NjiaDriverApp(
+          hour: 21,
+          coreUrl: 'http://core.test',
+          httpClient: core.client,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, '0722000002');
+      await tester.tap(find.text('Send code'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '4747');
+      await tester.tap(find.text('Verify'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Go online'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Accept'));
+      await tester.pumpAndSettle();
+
+      // The staged destination: the zone, never the address, until the PIN.
+      expect(find.text('Revealed when you start the trip'), findsOneWidget);
+      expect(find.text('Destination revealed with the PIN'), findsOneWidget);
+      expect(find.text('Kilimani'), findsNothing);
+
+      // The discreet alert: the request goes out, nothing appears.
+      await tester.longPress(find.text('Trip'));
+      await tester.pumpAndSettle();
+      expect(
+        core.requests,
+        contains('POST /v1/trips/trip_offer01/driver-safety'),
+      );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining('unsafe'), findsNothing);
+      expect(find.textContaining('alert'), findsNothing);
+    },
+  );
 }

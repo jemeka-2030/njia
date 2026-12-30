@@ -158,6 +158,8 @@ class Trip {
     required this.cancelReason,
     this.pin,
     this.finalTotalMinor,
+    this.destinationMasked = false,
+    this.fareChange,
     this.raw = const {},
   });
 
@@ -174,10 +176,53 @@ class Trip {
   final String? pin;
   final int? finalTotalMinor;
 
+  /// True when the driver sees the destination as a zone only — the address
+  /// arrives with the pickup PIN, never before.
+  final bool destinationMasked;
+
+  /// The fare-lock delta report, once the trip completes: the receipt explains
+  /// any change line by line.
+  final FareChange? fareChange;
+
   /// Everything the app did not type, for screens that need a field we have not modelled yet.
   final Map<String, dynamic> raw;
 
   bool get live => !status.isTerminal && status != TripState.noDriver;
+}
+
+/// One line of "why your fare changed": a quote line against its actual.
+class FareChangeLine {
+  FareChangeLine({
+    required this.code,
+    required this.label,
+    required this.quotedMinor,
+    required this.actualMinor,
+    required this.deltaMinor,
+  });
+
+  final String code;
+  final String label;
+  final int quotedMinor;
+  final int actualMinor;
+  final int deltaMinor;
+}
+
+/// The fare-lock promise kept after the ride: the delta report the receipt
+/// shows when the final fare moved beyond the quoted one.
+class FareChange {
+  FareChange({
+    required this.quotedMinor,
+    required this.actualMinor,
+    required this.deltaMinor,
+    required this.requiresExplanation,
+    required this.lines,
+  });
+
+  final int quotedMinor;
+  final int actualMinor;
+  final int deltaMinor;
+  final bool requiresExplanation;
+  final List<FareChangeLine> lines;
 }
 
 class TripEvent {

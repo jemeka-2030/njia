@@ -32,6 +32,9 @@ export interface IncidentRow {
   resolution_code: string | null;
   notes: string | null;
   resolved_by: string | null;
+  escalated_at: Date | null;
+  ntsa_reportable: boolean;
+  ntsa_exported_at: Date | null;
 }
 
 export type IncidentEventType = 'incident.opened' | 'incident.acknowledged' | 'incident.resolved';
@@ -54,10 +57,32 @@ export class IncidentsService {
 
   /** The passenger raises an SOS on their live trip. Repeated taps join the open alert. */
   async raise(passenger: AuthUser, tripId: string): Promise<Record<string, unknown>> {
+    return this.openIncident(passenger, tripId, 'passenger_sos', (trip) => {
+      if (trip.passenger_id !== passenger.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+    });
+  }
+
+  /**
+   * The driver's discreet "I feel unsafe": the same frozen snapshot, the same
+   * queue, the same SLA — no visible change on the driver's screen. Repeated
+   * triggers join the open alert; only the response centre knows.
+   */
+  async raiseDriverSafety(driver: AuthUser, tripId: string): Promise<Record<string, unknown>> {
+    return this.openIncident(driver, tripId, 'driver_unsafe', (trip) => {
+      if (trip.driver_id !== driver.userId) throw forbidden('NOT_PARTICIPANT', 'This is not your trip.');
+    });
+  }
+
+  private async openIncident(
+    actor: AuthUser,
+    tripId: string,
+    trigger: 'passenger_sos' | 'driver_unsafe',
+    assertOn: (trip: import('../trips/trips.service.js').TripRow) => void,
+  ): Promise<Record<string, unknown>> {
     return this.db.tx(async (q) => {
       const trip = await this.trips.getRow(q, tripId, true);
       if (!trip) throw notFound('Trip');
-      if (trip.passenger_id !== passenger.userId) throw forbidden('NOT_PARTICIPANT', 'This trip is not yours.');
+      assertOn(trip);
       if (TERMINAL_STATUSES.has(trip.status)) throw conflict('TRIP_NOT_LIVE', 'This trip is over, so there is nobody to reach.');
 
       const existing = (await q<IncidentRow>("select * from incidents where trip_id = $1 and status in ('open', 'acknowledged') for update", [tripId])).rows[0];
@@ -82,7 +107,7 @@ export class IncidentsService {
         driver: driver ? { id: trip.driver_id, phone: driver.phone, plate: driver.plate, vehicleModel: driver.vehicle_model, lastLocation: driver.lat !== null ? { lat: driver.lat, lng: driver.lng, at: driver.location_at } : null } : null,
       };
       await q('insert into incidents (id, trip_id, passenger_id, driver_id, status, "trigger", snapshot, opened_at) values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8)', [
-        incidentId, tripId, trip.passenger_id, trip.driver_id, 'open', 'passenger_sos', JSON.stringify(snapshot), new Date(),
+        incidentId, tripId, trip.passenger_id, trip.driver_id, 'open', trigger, JSON.stringify(snapshot), new Date(),
       ]);
       const incident: IncidentRow = {
         id: incidentId,
@@ -90,7 +115,7 @@ export class IncidentsService {
         passenger_id: trip.passenger_id,
         driver_id: trip.driver_id,
         status: 'open',
-        trigger: 'passenger_sos',
+        trigger,
         snapshot,
         opened_at: new Date(),
         first_response_at: null,
@@ -99,14 +124,36 @@ export class IncidentsService {
         resolution_code: null,
         notes: null,
         resolved_by: null,
+        escalated_at: null,
+        ntsa_reportable: false,
+        ntsa_exported_at: null,
       };
-      await this.emit(q, 'incident.opened', incident, { role: 'passenger', userId: passenger.userId });
+      await this.emit(q, 'incident.opened', incident, { role: actor.role, userId: actor.userId });
       return this.present(incident);
     });
   }
 
+  /**
+   * The escalation ladder, walked as the queue is read: an open alert that
+   * has crossed the SLA unacknowledged is escalated once, visibly, audited.
+   */
+  private async escalateBreached(): Promise<void> {
+    const escalated = (
+      await this.db.query<{ id: string }>(
+        "update incidents set escalated_at = now(), updated_at = now() where status = 'open' and escalated_at is null and opened_at < now() - make_interval(secs => $1) returning id",
+        [this.config.get('INCIDENT_SLA_SECONDS')],
+      )
+    ).rows;
+    for (const { id } of escalated) {
+      await this.db.tx(async (q) => {
+        await this.audit.write(q, { actor: null, action: 'incident.escalate', subjectType: 'incident', subjectId: id, detail: { slaSeconds: this.config.get('INCIDENT_SLA_SECONDS') } });
+      });
+    }
+  }
+
   /** The queue: live incidents first — the oldest, most-breached alert on top. */
   async list(status?: 'open' | 'acknowledged' | 'resolved'): Promise<Record<string, unknown>> {
+    await this.escalateBreached();
     const rows = status
       ? (await this.db.query<IncidentRow>('select * from incidents where status = $1 order by opened_at desc limit 200', [status])).rows
       : (await this.db.query<IncidentRow>("select * from incidents where status <> 'resolved' order by opened_at asc limit 200")).rows
@@ -137,13 +184,62 @@ export class IncidentsService {
       const incident = await this.lock(q, incidentId);
       if (incident.status === 'resolved') throw conflict('ALREADY_RESOLVED', 'This alert is already resolved.');
       await q(
-        "update incidents set status = 'resolved', resolved_at = now(), resolution_code = $2, notes = $3, resolved_by = $4, first_response_at = coalesce(first_response_at, now()), acknowledged_by = coalesce(acknowledged_by, $4), updated_at = now() where id = $1",
+        "update incidents set status = 'resolved', resolved_at = now(), resolution_code = $2, notes = $3, resolved_by = $4, first_response_at = coalesce(first_response_at, now()), acknowledged_by = coalesce(acknowledged_by, $4), ntsa_reportable = ($2 = 'ESCALATED_EMERGENCY'), updated_at = now() where id = $1",
         [incidentId, body.code, body.notes ?? null, staff.userId],
       );
       const updated = (await q<IncidentRow>('select * from incidents where id = $1', [incidentId])).rows[0];
       await this.audit.write(q, { actor: staff, action: 'incident.resolve', subjectType: 'incident', subjectId: incidentId, detail: { tripId: incident.trip_id, code: body.code, notes: body.notes ?? null } });
       await this.emit(q, 'incident.resolved', updated, { role: staff.role, userId: staff.userId });
       return this.present(updated);
+    });
+  }
+
+  /**
+   * The NTSA 24-hour accident report: the frozen snapshot, the full event
+   * timeline and the response clock, in one exportable document. Exporting is
+   * itself an audited action, and the deadline is stated, not implied.
+   */
+  async ntsaReport(staff: AuthUser, incidentId: string): Promise<Record<string, unknown>> {
+    return this.db.tx(async (q) => {
+      const r = await this.lock(q, incidentId);
+      const events = (
+        await q<{ seq: number; type: string; status: string; actor: Record<string, unknown>; at: Date; data: Record<string, unknown> }>(
+          'select seq, type, status, actor, at, data from trip_events where trip_id = $1 order by seq',
+          [r.trip_id],
+        )
+      ).rows;
+      const accidentAt = new Date(r.resolved_at ?? r.opened_at);
+      const deadline = new Date(accidentAt.getTime() + 24 * 3_600_000);
+      await q('update incidents set ntsa_exported_at = now(), updated_at = now() where id = $1', [incidentId]);
+      await this.audit.write(q, {
+        actor: staff,
+        action: 'incident.ntsa_export',
+        subjectType: 'incident',
+        subjectId: incidentId,
+        detail: { tripId: r.trip_id, resolutionCode: r.resolution_code, withinDeadline: Date.now() <= deadline.getTime() },
+      });
+      return {
+        reportId: `ntsa_${incidentId}`,
+        generatedAt: new Date().toISOString(),
+        platform: 'Njia',
+        reportingObligation: 'Serious-injury or fatal accident reported to NTSA within 24 hours (2022 TNC Regulations, Reg 11 — in force through the transition).',
+        incident: {
+          incidentId: r.id,
+          tripId: r.trip_id,
+          trigger: r.trigger,
+          status: r.status,
+          resolutionCode: r.resolution_code,
+          openedAt: new Date(r.opened_at).toISOString(),
+          firstResponseAt: r.first_response_at ? new Date(r.first_response_at).toISOString() : null,
+          resolvedAt: r.resolved_at ? new Date(r.resolved_at).toISOString() : null,
+        },
+        snapshot: r.snapshot,
+        timeline: events.map((e) => ({ seq: e.seq, type: e.type, status: e.status, at: new Date(e.at).toISOString(), actor: e.actor })),
+        accidentAt: accidentAt.toISOString(),
+        reportingDeadline24h: deadline.toISOString(),
+        exportedWithinDeadline: Date.now() <= deadline.getTime(),
+        notes: r.notes,
+      };
     });
   }
 
@@ -178,6 +274,15 @@ export class IncidentsService {
       secondsOpen,
       slaSeconds: sla,
       slaBreached: r.status === 'open' && secondsOpen > sla,
+      escalatedAt: r.escalated_at ? new Date(r.escalated_at).toISOString() : null,
+      // The ladder: response agent (within SLA) → incident lead (breached) →
+      // ops manager + emergency services (still unanswered at twice the SLA).
+      escalationLevel: r.status === 'open' ? (secondsOpen <= sla ? 1 : secondsOpen <= 2 * sla ? 2 : 3) : null,
+      escalationTo: r.status === 'open'
+        ? (secondsOpen <= sla ? 'response agent' : secondsOpen <= 2 * sla ? 'incident lead' : 'ops manager + emergency services')
+        : null,
+      ntsaReportable: r.ntsa_reportable,
+      ntsaExportedAt: r.ntsa_exported_at ? new Date(r.ntsa_exported_at).toISOString() : null,
     };
   }
 
