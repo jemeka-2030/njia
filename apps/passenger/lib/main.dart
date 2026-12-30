@@ -1,14 +1,25 @@
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:njia_api_client/njia_api_client.dart';
 import 'package:njia_ui_kit/njia_ui_kit.dart';
 
-/// Njia passenger app. Android-first; iOS follows.
+import 'screens/home.dart';
+import 'screens/sign_in.dart';
+import 'screens/trip.dart';
+import 'session.dart';
+
 void main() => runApp(const NjiaPassengerApp());
 
+/// The Njia passenger app. One mood for the whole run, chosen from the clock.
 class NjiaPassengerApp extends StatelessWidget {
-  const NjiaPassengerApp({super.key, this.hour});
+  const NjiaPassengerApp({super.key, this.hour, this.coreUrl, this.httpClient});
 
   /// Local hour used to choose the mood; defaults to the clock.
   final int? hour;
+
+  /// Tests point the app at a scripted core through these.
+  final String? coreUrl;
+  final http.Client? httpClient;
 
   @override
   Widget build(BuildContext context) {
@@ -17,93 +28,110 @@ class NjiaPassengerApp extends StatelessWidget {
       title: 'Njia',
       debugShowCheckedModeBanner: false,
       theme: waylineTheme(mood),
-      home: HomeScreen(mood: mood),
+      home: _Root(mood: mood, coreUrl: coreUrl, httpClient: httpClient),
     );
   }
 }
 
-/// "Wapi?" — the map-first home. The ribbon marks the journey; booking comes in Phase 6.
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.mood});
+/// Sign-in → home → trip, with the live trip recovered on launch.
+class _Root extends StatefulWidget {
+  const _Root({required this.mood, this.coreUrl, this.httpClient});
 
   final NjiaMood mood;
+  final String? coreUrl;
+  final http.Client? httpClient;
+
+  @override
+  State<_Root> createState() => _RootState();
+}
+
+class _RootState extends State<_Root> {
+  AppSession? _session;
+  bool _loading = true;
+  String? _activeTripId;
+  String? _activePin;
+
+  @override
+  void initState() {
+    super.initState();
+    _boot();
+  }
+
+  Future<void> _boot() async {
+    final session = await AppSession.load(
+      coreUrlOverride: widget.coreUrl ?? '',
+      httpClient: widget.httpClient,
+    );
+    if (!session.signedIn) {
+      setState(() {
+        _session = session;
+        _loading = false;
+      });
+      return;
+    }
+    // A restart must never lose a live trip: ask the core for it.
+    try {
+      final active = await session.api.activeTrip();
+      if (active != null) {
+        _activeTripId = active.id;
+        _activePin = active.pin;
+      }
+    } catch (_) {
+      // Offline or signed out server-side: home will surface it.
+    }
+    if (mounted) {
+      setState(() {
+        _session = session;
+        _loading = false;
+      });
+    }
+  }
+
+  void _openTrip(Trip trip, String? pin) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TripScreen(
+          session: _session!,
+          mood: widget.mood,
+          tripId: trip.id,
+          initialPin: pin ?? trip.pin,
+          onDone: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+  }
+
+  void _onSignedIn() {
+    // After sign-in there cannot be a live trip yet.
+    setState(() => _activeTripId = null);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final p = paletteFor(mood);
-    final t = Theme.of(context).textTheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Wayline.spaceLg,
-                Wayline.spaceLg,
-                Wayline.spaceLg,
-                0,
-              ),
-              child: Row(
-                children: [
-                  // Shrinks only when the chip leaves no room; the brand is never cut off.
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text('Njia', style: t.headlineMedium),
-                    ),
-                  ),
-                  const SizedBox(width: Wayline.spaceSm),
-                  Chip(
-                    label: Text(
-                      mood.label,
-                      style: t.labelLarge?.copyWith(color: p.textSecondary),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: Wayline.spaceXl),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(Wayline.spaceLg),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: p.elevated,
-                    borderRadius: BorderRadius.circular(Wayline.radiusCard),
-                  ),
-                  child: const Center(child: Text('Map')),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Wayline.spaceLg,
-                Wayline.spaceXl,
-                Wayline.spaceLg,
-                Wayline.spaceLg,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Wapi?',
-                    style: t.displayLarge?.copyWith(color: p.ribbon),
-                  ),
-                  const SizedBox(height: Wayline.spaceSm),
-                  Text(
-                    "Know the way. Know the price. Know who's driving.",
-                    style: t.bodyLarge?.copyWith(color: p.textSecondary),
-                  ),
-                  const SizedBox(height: Wayline.spaceLg),
-                  Ribbon(color: p.ribbon, progress: 0.25, height: 6),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final session = _session!;
+    if (!session.signedIn) {
+      return SignInScreen(
+        session: session,
+        mood: widget.mood,
+        onSignedIn: _onSignedIn,
+      );
+    }
+    if (_activeTripId != null) {
+      return TripScreen(
+        session: session,
+        mood: widget.mood,
+        tripId: _activeTripId!,
+        initialPin: _activePin,
+        onDone: () => setState(() => _activeTripId = null),
+      );
+    }
+    return HomeScreen(
+      session: session,
+      mood: widget.mood,
+      onOpenTrip: _openTrip,
     );
   }
 }

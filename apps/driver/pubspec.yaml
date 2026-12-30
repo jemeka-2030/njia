@@ -10,8 +10,12 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.14.0
+  http: ^1.2.2
+  njia_api_client:
+    path: ../../packages/api_client
   njia_ui_kit:
     path: ../../packages/ui_kit
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
